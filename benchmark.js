@@ -1506,6 +1506,7 @@ void main() { float d = length(vUv); if (d > 1.0) discard; float g = exp(-d * d 
   const stageTitle = $('stageTitle');
   const canvas = $('glCanvas');
   const hudFps = $('hudFps');
+  const hudFrames = $('hudFrames');
   const hudFrameTime = $('hudFrameTime');
   const hudCount = $('hudCount');
   const hudClock = $('hudClock');
@@ -1518,6 +1519,7 @@ void main() { float d = length(vUv); if (d > 1.0) discard; float g = exp(-d * d 
   const resultsContent = $('resultsContent');
   const resultsBody = $('resultsBody');
   const totalScoreEl = $('totalScore');
+  const reportFramesEl = $('reportFrames');
   const reportGpuEl = $('reportGpu');
   const exportActions = $('exportActions');
 
@@ -1604,12 +1606,15 @@ void main() { float d = length(vUv); if (d > 1.0) discard; float g = exp(-d * d 
     resultsContent.classList.remove('hidden');
     exportActions.classList.remove('hidden');
     const total = results.reduce((a, b) => a + b.score, 0);
+    const sumFrames = results.reduce((a, b) => a + b.totalFrames, 0);
     totalScoreEl.textContent = fmtInt(total);
+    reportFramesEl.textContent = `Frame đã xử lý: ${fmtInt(sumFrames)}`;
     reportGpuEl.textContent = gpuName;
     resultsBody.innerHTML = results.map((r) => `
       <tr>
         <td>${r.name}${r.early ? ` <span style="color:#fcd34d;font-size:12px">(dừng sớm · ${r.elapsedSec}s)</span>` : ''}</td>
         <td class="num">${fmtInt(r.count)}</td>
+        <td class="num">${fmtInt(r.totalFrames)}</td>
         <td class="num">${r.onePercentLowFps.toFixed(1)}</td>
         <td class="num">${r.avgFrameTimeMs.toFixed(2)} ms</td>
         <td class="num">${r.p95FrameTimeMs.toFixed(2)} ms</td>
@@ -1636,6 +1641,7 @@ void main() { float d = length(vUv); if (d > 1.0) discard; float g = exp(-d * d 
         const curFps = tail.length ? round1(1000 / (tail.reduce((a, b) => a + b, 0) / tail.length)) : 0;
         const lastMs = samples.length ? samples[samples.length - 1] : 0;
         hudFps.textContent = curFps.toFixed(1);
+        hudFrames.textContent = fmtInt(totalFrames);
         hudFrameTime.textContent = `${lastMs.toFixed(1)} ms`;
         hudClock.textContent = fmtClock(DURATION_MS - elapsedMs);
         const pct = Math.min(100, Math.round((elapsedMs / DURATION_MS) * 100));
@@ -1657,6 +1663,7 @@ void main() { float d = length(vUv); if (d > 1.0) discard; float g = exp(-d * d 
     stageMeta.textContent = `Bài ${queueIdx + 1}/${queue.length} · WebGL 2 · ${fmtInt(spec.count)} cố định · 1920 × 1080`;
     stageTitle.textContent = spec.name;
     hudCount.textContent = fmtInt(spec.count);
+    hudFrames.textContent = '0';
     samples = []; totalFrames = 0; elapsedMs = 0; animSec = 0; paused = false;
     $('btnPause').textContent = 'Tạm dừng';
     $('btnSkip').textContent = queueIdx + 1 < queue.length ? 'Chuyển bài' : 'Kết thúc';
