@@ -1571,7 +1571,13 @@ void main() { float d = length(vUv); if (d > 1.0) discard; float g = exp(-d * d 
   function finishCurrent(early) {
     const spec = queue[queueIdx];
     const st = computeStats(samples);
-    const score = Math.round((st.avgFps * 0.65 + st.low1 * 0.25 + st.minFps * 0.1) * 100);
+    const elapsedSec = elapsedMs / 1000;
+    const frameRate = elapsedSec > 0 ? totalFrames / elapsedSec : 0;
+    const p95Fps = st.p95Ms > 0 ? 1000 / st.p95Ms : 0;
+    const score =
+      samples.length === 0 || elapsedSec <= 0
+        ? 0
+        : Math.round(((frameRate * 0.55 + st.low1 * 0.25 + p95Fps * 0.2) / 60) * 1000);
     results.push({
       id: spec.id,
       name: spec.name,
