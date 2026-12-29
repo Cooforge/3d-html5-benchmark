@@ -5,6 +5,8 @@
   const HEIGHT = 1080;
   const FIXED_COUNT = 24000;
   const FIXED_LIGHT_COUNT = 256;
+  const FIXED_REFRACTION_COUNT = 2000;
+  const MEGA_CITY_COUNTS = { buildings: 10000, vehicles: 5000, lights: 2000 };
   const DURATION_MS = 30000;
 
   const TESTS = [
@@ -12,6 +14,13 @@
     { id: 'bubbles', name: 'Bubble Rendering', count: FIXED_COUNT, durationMs: DURATION_MS },
     { id: 'volumetric', name: 'Volumetric Light', count: FIXED_LIGHT_COUNT, durationMs: DURATION_MS },
     { id: 'caustics', name: 'Caustics', count: FIXED_LIGHT_COUNT, durationMs: DURATION_MS },
+    { id: 'refraction', name: 'Refraction Rendering', count: FIXED_REFRACTION_COUNT, durationMs: DURATION_MS },
+    {
+      id: 'megacity',
+      name: 'Mega City',
+      count: MEGA_CITY_COUNTS.buildings + MEGA_CITY_COUNTS.vehicles + MEGA_CITY_COUNTS.lights,
+      durationMs: DURATION_MS,
+    },
   ];
 
   // --- Utilities ---
@@ -1129,6 +1138,367 @@ void main() {
     };
   }
 
+  // --- Refraction Rendering Scene (2,000 fixed ray-traced glass & reflective spheres) ---
+  function createRefractionScene(gl, sphereCount) {
+    const envVs = `#version 300 es
+precision highp float;
+out vec2 vNdc;
+void main() {
+  vec2 pos = vec2((gl_VertexID == 1) ? 3.0 : -1.0, (gl_VertexID == 2) ? 3.0 : -1.0);
+  vNdc = pos;
+  gl_Position = vec4(pos, 0.9999, 1.0);
+}`;
+    const envFs = `#version 300 es
+precision highp float;
+in vec2 vNdc;
+uniform float uAspect; uniform vec3 uCamPos, uCamForward, uCamRight, uCamUp, uHeroGlassPos, uHeroMirrorPos, uCubePos;
+out vec4 fragColor;
+vec3 skyColor(vec3 rd) { return mix(vec3(0.58, 0.63, 0.67), vec3(0.16, 0.34, 0.50), smoothstep(0.0, 0.14, clamp(rd.y, 0.0, 1.0))); }
+float checker(vec2 p) { vec2 cell = floor(p * 0.92); return mod(cell.x + cell.y, 2.0); }
+float intersectBox(vec3 ro, vec3 rd, vec3 center, vec3 hs, out vec3 outN) {
+  vec3 inv = 1.0 / (rd + vec3(1e-7));
+  vec3 t0 = (center - hs - ro) * inv, t1 = (center + hs - ro) * inv;
+  vec3 tmin = min(t0, t1), tmax = max(t0, t1);
+  float tn = max(max(tmin.x, tmin.y), tmin.z), tf = min(min(tmax.x, tmax.y), tmax.z);
+  if (tn > tf || tf < 0.0) return -1.0;
+  float t = tn > 0.0 ? tn : tf;
+  vec3 p = ro + rd * t - center, d = abs(p) / hs;
+  outN = (d.x > d.y && d.x > d.z) ? vec3(sign(p.x), 0.0, 0.0) : (d.y > d.z ? vec3(0.0, sign(p.y), 0.0) : vec3(0.0, 0.0, sign(p.z)));
+  return t;
+}
+float intersectSphere(vec3 ro, vec3 rd, vec3 c, float r) {
+  vec3 oc = ro - c; float b = dot(oc, rd), h = b * b - (dot(oc, oc) - r * r);
+  if (h < 0.0) return -1.0; float s = sqrt(h), t = -b - s; return t > 0.0 ? t : (-b + s > 0.0 ? -b + s : -1.0);
+}
+vec3 shadeFloor(vec3 hp, vec3 rd) {
+  vec3 base = mix(vec3(0.18, 0.25, 0.35), vec3(0.92, 0.93, 0.95), checker(hp.xz));
+  vec3 ld = normalize(vec3(0.32, 0.78, 0.54));
+  float gd = length((hp.xz - uHeroGlassPos.xz + ld.xz * 0.55) * vec2(0.90, 1.0));
+  base = mix(base, base * vec3(0.56, 0.62, 0.78), smoothstep(2.05, 1.55, gd) * 0.50);
+  base += vec3(0.86, 0.88, 0.80) * exp(-pow((gd - 0.50) / 0.72, 2.0)) * 0.24 + vec3(0.42, 0.54, 0.80) * exp(-pow((gd - 1.66) / 0.16, 2.0)) * 0.14;
+  float md = length((hp.xz - uHeroMirrorPos.xz + ld.xz * 0.52) * vec2(0.94, 1.0));
+  base = mix(base, base * vec3(0.46, 0.52, 0.72), smoothstep(1.88, 1.42, md) * 0.52);
+  base += vec3(0.68, 0.72, 0.62) * exp(-pow((md - 0.42) / 0.68, 2.0)) * 0.16;
+  vec3 reflDir = reflect(rd, vec3(0.0, 1.0, 0.0)), bN;
+  if (intersectBox(hp + vec3(0.0, 0.002, 0.0), reflDir, uCubePos, vec3(0.78), bN) > 0.0) {
+    base = mix(base, mix(vec3(0.44, 0.36, 0.32), vec3(0.82, 0.73, 0.60), max(0.0, bN.y)), 0.34);
+  }
+  float tMR = intersectSphere(hp + vec3(0.0, 0.002, 0.0), reflDir, uHeroMirrorPos, 1.44);
+  if (tMR > 0.0) {
+    vec3 hm = hp + reflDir * tMR, mn = normalize(hm - uHeroMirrorPos), rr = reflect(reflDir, mn);
+    vec3 mc = rr.y < 0.0 ? mix(vec3(0.18, 0.24, 0.40), vec3(0.86, 0.88, 0.94), checker((hm + rr * (-hm.y / min(rr.y, -0.02))).xz)) : mix(vec3(0.56, 0.58, 0.84), vec3(0.46, 0.49, 0.76), rr.y);
+    base = mix(base, mc, 0.30 * smoothstep(0.0, 0.22, max(0.0, dot(mn, -reflDir))));
+  }
+  float dist = length(hp.xz - uCamPos.xz);
+  return mix(base, vec3(0.55, 0.60, 0.64), clamp(1.0 - exp(-dist * dist * 0.0014), 0.0, 1.0));
+}
+void main() {
+  vec2 p = vec2(vNdc.x * uAspect * 0.58, vNdc.y * 0.58);
+  vec3 rd = normalize(uCamForward + p.x * uCamRight + p.y * uCamUp), col = skyColor(rd);
+  float tF = rd.y < -0.001 ? -uCamPos.y / rd.y : -1.0;
+  if (tF > 0.0) col = shadeFloor(uCamPos + rd * tF, rd);
+  vec3 bN; float tB = intersectBox(uCamPos, rd, uCubePos, vec3(0.78), bN);
+  if (tB > 0.0 && (tF < 0.0 || tB < tF)) {
+    col = mix(vec3(0.56, 0.47, 0.43), vec3(0.84, 0.76, 0.64), max(0.0, bN.y)) * (0.62 + 0.44 * max(0.0, dot(bN, normalize(vec3(0.32, 0.78, 0.54)))));
+  }
+  fragColor = vec4(col, 1.0);
+}`;
+    const spVs = `#version 300 es
+precision highp float;
+layout(location = 0) in vec2 aCorner;
+layout(location = 1) in vec4 aInstA;
+layout(location = 2) in vec4 aInstB;
+uniform float uTime; uniform mat4 uViewProj; uniform vec3 uCamRight, uCamUp;
+out vec2 vLocal; out vec3 vCenter; out float vRadius, vMatType, vHue;
+void main() {
+  vec3 c = aInstA.xyz;
+  if (gl_InstanceID < 2) { c.y += sin(uTime * 0.75 + aInstB.y) * 0.08; c.x += sin(uTime * 0.42 + aInstB.y) * 0.05; }
+  else {
+    float t = uTime * aInstB.x + aInstB.y, r = length(aInstA.xz), ang = atan(aInstA.z, aInstA.x) + t * 0.22;
+    c = vec3(cos(ang) * r, max(aInstA.w + 0.12, aInstA.y + sin(t * 1.4) * 0.35), sin(ang) * r);
+  }
+  vLocal = aCorner * 1.03; vCenter = c; vRadius = aInstA.w; vMatType = aInstB.z; vHue = aInstB.w;
+  gl_Position = uViewProj * vec4(c + (uCamRight * aCorner.x + uCamUp * aCorner.y) * (aInstA.w * 1.03), 1.0);
+}`;
+    const spFs = `#version 300 es
+precision highp float;
+in vec2 vLocal; in vec3 vCenter; in float vRadius, vMatType, vHue;
+uniform vec3 uCamPos;
+out vec4 fragColor;
+vec3 sampleW(vec3 ro, vec3 rd) {
+  if (rd.y < -0.002) {
+    float t = -ro.y / rd.y;
+    if (t > 0.0 && t < 120.0) {
+      vec2 cell = floor((ro + rd * t).xz * 0.92);
+      return mix(mix(vec3(0.18, 0.25, 0.35), vec3(0.93, 0.94, 0.96), mod(cell.x + cell.y, 2.0)), vec3(0.56, 0.61, 0.66), clamp(1.0 - exp(-t * t * 0.0012), 0.0, 1.0));
+    }
+  }
+  return mix(vec3(0.58, 0.63, 0.67), vec3(0.16, 0.34, 0.50), smoothstep(0.0, 0.16, clamp(rd.y, 0.0, 1.0)));
+}
+void main() {
+  float r2 = dot(vLocal, vLocal); if (r2 > 1.0) discard;
+  vec3 sZ = normalize(uCamPos - vCenter), sX = normalize(cross(vec3(0.0, 1.0, 0.0), sZ)), sY = cross(sZ, sX);
+  vec3 n = normalize(sX * vLocal.x + sY * vLocal.y + sZ * sqrt(max(0.0, 1.0 - r2)));
+  vec3 hp = vCenter + n * vRadius, rd = normalize(hp - uCamPos);
+  float ndv = max(0.0, dot(n, -rd)), spec = pow(max(0.0, dot(n, normalize(normalize(vec3(0.32, 0.78, 0.54)) - rd))), 84.0), fr = pow(1.0 - ndv, 3.8);
+  vec3 col; float alpha = 1.0;
+  if (vMatType > 0.5 && vMatType < 1.5) {
+    vec3 refl = reflect(rd, n), tint = mix(vec3(0.58, 0.60, 0.88), vec3(0.76, 0.78, 0.96), smoothstep(-0.2, 0.9, n.y));
+    col = mix(sampleW(hp, refl) * tint * 1.15, tint * 0.92, smoothstep(-0.08, 0.06, refl.y) * 0.72) + vec3(0.98, 0.98, 1.0) * (spec * 1.15 + fr * 0.22);
+    alpha = 0.99;
+  } else {
+    vec3 rR = refract(rd, n, 1.0 / 1.515), rG = refract(rd, n, 1.0 / 1.520), rB = refract(rd, n, 1.0 / 1.525);
+    vec3 ep = hp + rG * (vRadius * 1.55), bn = normalize(ep - vCenter);
+    vec3 oG = refract(rG, -bn, 1.520); if (dot(oG, oG) < 0.01) oG = reflect(rG, -bn);
+    vec3 oR = refract(rR, -bn, 1.515); if (dot(oR, oR) < 0.01) oR = oG;
+    vec3 oB = refract(rB, -bn, 1.525); if (dot(oB, oB) < 0.01) oB = oG;
+    vec3 refr = vec3(sampleW(ep, oR).r, sampleW(ep, oG).g, sampleW(ep, oB).b);
+    col = mix(refr * mix(vec3(0.95, 0.96, 0.98), vec3(0.88, 0.93, 0.98), vHue * 0.35), sampleW(hp, reflect(rd, n)), clamp(0.16 + fr * 0.72, 0.0, 0.90));
+    col = col * mix(0.76, 1.0, smoothstep(0.0, 0.24, ndv)) + vec3(0.98, 0.99, 1.0) * (spec * 1.05 + fr * 0.14);
+    alpha = clamp(0.84 + fr * 0.14, 0.84, 0.99);
+  }
+  fragColor = vec4(col, alpha * smoothstep(1.0, 0.975, r2));
+}`;
+    const envProg = createProgram(gl, envVs, envFs);
+    const spProg = createProgram(gl, spVs, spFs);
+    const buffers = [], emptyVao = gl.createVertexArray(), spVao = gl.createVertexArray();
+    gl.bindVertexArray(spVao);
+    const qBuf = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, qBuf);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+    buffers.push(qBuf);
+
+    const rng = createRng(2000), instA = new Float32Array(sphereCount * 4), instB = new Float32Array(sphereCount * 4);
+    instA.set([-2.45, 1.62, 0.65, 1.58, 2.45, 1.52, -1.25, 1.44], 0);
+    instB.set([0, 0.2, 0, 0.1, 0, 1.8, 1, 0.8], 0);
+    for (let i = 2; i < sphereCount; i++) {
+      const k = i * 4, b = rng(), ang = rng() * Math.PI * 2;
+      const r = b < 0.18 ? 11.4 + rng() * 7.8 : b < 0.58 ? 17 + rng() * 19 : 28 + rng() * 32;
+      const y = b < 0.18 ? 0.28 + rng() * 2.2 : b < 0.58 ? 0.22 + rng() * 4.0 : 0.20 + rng() * 6.0;
+      instA[k] = Math.cos(ang) * r; instA[k + 1] = y; instA[k + 2] = Math.sin(ang) * r; instA[k + 3] = b < 0.18 ? 0.16 + rng() * 0.22 : b < 0.58 ? 0.10 + rng() * 0.16 : 0.08 + rng() * 0.13;
+      instB[k] = 0.18 + rng() * 0.55; instB[k + 1] = rng() * Math.PI * 2; instB[k + 2] = rng() < 0.78 ? 0 : 1; instB[k + 3] = rng();
+    }
+    const pushInst = (arr, loc) => { const bf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, bf); gl.bufferData(gl.ARRAY_BUFFER, arr, gl.STATIC_DRAW); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 4, gl.FLOAT, false, 0, 0); gl.vertexAttribDivisor(loc, 1); buffers.push(bf); };
+    pushInst(instA, 1); pushInst(instB, 2);
+    gl.bindVertexArray(null);
+
+    const proj = new Float32Array(16), view = new Float32Array(16), vp = new Float32Array(16);
+    const uEA = gl.getUniformLocation(envProg, 'uAspect'), uEC = gl.getUniformLocation(envProg, 'uCamPos');
+    const uEF = gl.getUniformLocation(envProg, 'uCamForward'), uER = gl.getUniformLocation(envProg, 'uCamRight'), uEU = gl.getUniformLocation(envProg, 'uCamUp');
+    const uEG = gl.getUniformLocation(envProg, 'uHeroGlassPos'), uEM = gl.getUniformLocation(envProg, 'uHeroMirrorPos'), uECu = gl.getUniformLocation(envProg, 'uCubePos');
+    const uST = gl.getUniformLocation(spProg, 'uTime'), uSVP = gl.getUniformLocation(spProg, 'uViewProj');
+    const uSR = gl.getUniformLocation(spProg, 'uCamRight'), uSU = gl.getUniformLocation(spProg, 'uCamUp'), uSC = gl.getUniformLocation(spProg, 'uCamPos');
+
+    return {
+      render(timeSec, w, h) {
+        const aspect = w / Math.max(1, h), sway = 0.22 + Math.sin(timeSec * 0.24) * 0.12;
+        const cx = Math.sin(sway) * 7.6, cy = 2.65 + Math.sin(timeSec * 0.18) * 0.14, cz = Math.cos(sway) * 7.6;
+        let fx = -cx, fy = 1.05 - cy, fz = -0.35 - cz; const fL = Math.hypot(fx, fy, fz) || 1; fx /= fL; fy /= fL; fz /= fL;
+        let rx = -fz, rz = fx; const rL = Math.hypot(rx, rz) || 1; rx /= rL; rz /= rL;
+        const ux = -rz * fy, uy = rz * fx - rx * fz, uz = rx * fy;
+        perspective(proj, 1.05, aspect, 0.25, 120); lookAt(view, cx, cy, cz, 0, 1.05, -0.35, 0, 1, 0); multiply(vp, proj, view);
+        gl.viewport(0, 0, w, h); gl.clearColor(0.16, 0.34, 0.5, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+        gl.disable(gl.DEPTH_TEST); gl.depthMask(false); gl.disable(gl.BLEND); gl.disable(gl.CULL_FACE);
+        gl.useProgram(envProg); gl.uniform1f(uEA, aspect); gl.uniform3f(uEC, cx, cy, cz);
+        gl.uniform3f(uEF, fx, fy, fz); gl.uniform3f(uER, rx, 0, rz); gl.uniform3f(uEU, ux, uy, uz);
+        gl.uniform3f(uEG, -2.45 + Math.sin(timeSec * 0.42 + 0.2) * 0.05, 1.62 + Math.sin(timeSec * 0.75 + 0.2) * 0.08, 0.65);
+        gl.uniform3f(uEM, 2.45 + Math.sin(timeSec * 0.42 + 1.8) * 0.05, 1.52 + Math.sin(timeSec * 0.75 + 1.8) * 0.08, -1.25);
+        gl.uniform3f(uECu, 0, 0.78, -0.35);
+        gl.bindVertexArray(emptyVao); gl.drawArrays(gl.TRIANGLES, 0, 3);
+        gl.enable(gl.DEPTH_TEST); gl.depthMask(true); gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+        gl.useProgram(spProg); gl.uniform1f(uST, timeSec); gl.uniformMatrix4fv(uSVP, false, vp);
+        gl.uniform3f(uSR, rx, 0, rz); gl.uniform3f(uSU, ux, uy, uz); gl.uniform3f(uSC, cx, cy, cz);
+        gl.bindVertexArray(spVao); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, sphereCount); gl.bindVertexArray(null);
+      },
+      dispose() {
+        buffers.forEach((b) => gl.deleteBuffer(b));
+        gl.deleteVertexArray(emptyVao); gl.deleteVertexArray(spVao); gl.deleteProgram(envProg); gl.deleteProgram(spProg);
+      },
+    };
+  }
+
+  // --- Mega City Scene (10,000 buildings, 5,000 vehicles, 2,000 light sources) ---
+  function createMegaCityScene(gl, counts) {
+    const gVs = `#version 300 es
+precision highp float;
+layout(location = 0) in vec2 aPos; uniform mat4 uViewProj; out vec3 vWorldPos;
+void main() { vWorldPos = vec3(aPos.x, 0.0, aPos.y); gl_Position = uViewProj * vec4(vWorldPos, 1.0); }`;
+    const gFs = `#version 300 es
+precision highp float;
+in vec3 vWorldPos; uniform vec3 uCamPos; uniform float uTime; out vec4 fragColor;
+void main() {
+  vec2 p = vWorldPos.xz; float dist = length(p - uCamPos.xz);
+  vec2 cell = abs(fract(p / 18.0 + 0.5) - 0.5) * 18.0;
+  float road = smoothstep(2.9, 2.2, min(cell.x, cell.y));
+  vec3 col = mix(vec3(0.052, 0.068, 0.105), vec3(0.032, 0.042, 0.068), road);
+  col += vec3(0.55, 0.72, 0.92) * smoothstep(2.75, 2.55, min(cell.x, cell.y)) * smoothstep(2.15, 2.38, min(cell.x, cell.y)) * 0.42;
+  col += vec3(0.88, 0.92, 1.0) * smoothstep(0.18, 0.05, min(abs(cell.x - 1.3), abs(cell.y - 1.3))) * road * step(0.45, fract((p.x + p.y) * 0.14)) * 0.25;
+  col += mix(vec3(0.08, 0.34, 0.58), vec3(0.42, 0.10, 0.45), 0.5 + 0.5 * sin(p.x * 0.05 + p.y * 0.04 + uTime * 0.15)) * exp(-dot(p, p) * 0.00018) * (0.28 + road * 0.35);
+  fragColor = vec4(mix(col, vec3(0.07, 0.10, 0.18), clamp(1.0 - exp(-dist * dist * 0.000038), 0.0, 1.0)), 1.0);
+}`;
+    const bVs = `#version 300 es
+precision highp float;
+layout(location = 0) in vec3 aPos; layout(location = 1) in vec3 aNormal;
+layout(location = 2) in vec4 aInstA; layout(location = 3) in vec4 aInstB;
+uniform mat4 uViewProj; out vec3 vNormal, vWorldPos, vLocalUv; out vec4 vStyle;
+void main() {
+  vec3 wp = vec3(aPos.x * aInstA.z + aInstA.x, aPos.y * aInstB.x, aPos.z * aInstA.w + aInstA.y);
+  vNormal = aNormal; vWorldPos = wp; vLocalUv = vec3(aPos.x + 0.5, aPos.y, aPos.z + 0.5); vStyle = aInstB;
+  gl_Position = uViewProj * vec4(wp, 1.0);
+}`;
+    const bFs = `#version 300 es
+precision highp float;
+in vec3 vNormal, vWorldPos, vLocalUv; in vec4 vStyle;
+uniform vec3 uCamPos; uniform float uTime; out vec4 fragColor;
+float hash2(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123); }
+void main() {
+  vec3 n = normalize(vNormal); float diff = max(0.0, dot(n, normalize(vec3(0.42, 0.76, 0.48))));
+  float seed = vStyle.y, cIdx = vStyle.z, neon = vStyle.w, dist = length(vWorldPos - uCamPos);
+  vec3 baseWall = mix(vec3(0.055, 0.080, 0.130), vec3(0.115, 0.145, 0.215), cIdx), col = baseWall * (0.52 + 0.60 * diff);
+  float fog = clamp(1.0 - exp(-dist * dist * 0.000028), 0.0, 1.0);
+  if (n.y > 0.5) {
+    float rim = clamp((max(abs(vLocalUv.x - 0.5), abs(vLocalUv.z - 0.5)) * 2.0 - 0.84) * 8.0, 0.0, 1.0);
+    col = baseWall * (0.80 + 0.32 * diff) + (neon > 0.52 ? mix(vec3(0.16, 0.80, 1.0), vec3(0.95, 0.24, 0.78), fract(seed * 7.3)) * 0.72 : vec3(0.24, 0.34, 0.48) * 0.35) * rim;
+  } else if (fog < 0.92) {
+    float uAxis = abs(n.x) > 0.5 ? vLocalUv.z : vLocalUv.x;
+    vec2 fUv = vec2(uAxis * 10.0, vWorldPos.y * 1.65), gv = fract(fUv);
+    float pane = clamp(min(gv.x - 0.14, 0.86 - gv.x) * 10.0, 0.0, 1.0) * clamp(min(gv.y - 0.20, 0.82 - gv.y) * 9.0, 0.0, 1.0);
+    float lp = hash2(floor(fUv) + vec2(seed * 41.0, seed * 17.0)), lit = step(0.40 - cIdx * 0.18, lp);
+    if (neon > 0.82) { float d = abs(sin(fUv.x * 0.65 + fUv.y * 0.45)); lit *= step(0.28, d); col += vec3(0.16, 0.64, 0.92) * clamp((0.30 - d) * 5.0, 0.0, 1.0) * 0.24; }
+    vec3 wc = mix(vec3(0.54, 0.82, 1.0), vec3(1.0, 0.83, 0.52), step(0.52, fract(lp * 13.7)));
+    col += wc * mix(0.22 * lit, pane * lit * (0.48 + 0.40 * fract(lp * 5.9)), 0.30 + 0.70 * clamp((200.0 - dist) * 0.008, 0.0, 1.0));
+    if (neon > 0.48) {
+      vec3 nc = seed > 0.72 ? mix(vec3(0.24, 0.96, 0.64), vec3(1.0, 0.50, 0.18), fract(seed * 19.3)) : mix(vec3(0.10, 0.82, 1.0), vec3(0.98, 0.18, 0.72), fract(seed * 11.7));
+      col += nc * clamp((abs(uAxis - 0.5) * 2.0 - 0.935) * 25.0, 0.0, 1.0) * 0.68 * (0.82 + 0.18 * sin(uTime * 1.4 + seed * 18.0));
+      col += nc * step(0.34, vLocalUv.y) * step(vLocalUv.y, 0.47) * step(0.20, uAxis) * step(uAxis, 0.80) * 0.46 * step(0.70, seed);
+    }
+    col = col * mix(0.45, 1.0, clamp(vWorldPos.y * 0.11, 0.0, 1.0)) + mix(vec3(0.08, 0.38, 0.66), vec3(0.48, 0.12, 0.46), fract(seed * 5.7)) * max(0.0, 1.0 - vWorldPos.y * 0.10) * (0.14 + 0.16 * step(0.5, neon));
+  }
+  fragColor = vec4(mix(col, vec3(0.08, 0.12, 0.23), fog), 1.0);
+}`;
+    const cVs = `#version 300 es
+precision highp float;
+layout(location = 0) in vec3 aPos; layout(location = 1) in vec4 aInstA; layout(location = 2) in vec4 aInstB;
+uniform mat4 uViewProj; uniform float uTime; out vec3 vColor; out float vF, vR;
+void main() {
+  float tr = mod(aInstA.y + uTime * aInstB.x * aInstB.y + 135.0, 270.0) - 135.0;
+  vec3 l = aPos * vec3(0.28 * aInstB.w, 0.12 * aInstB.w, 1.45 * aInstB.w);
+  vec3 p = aInstA.w < 0.5 ? vec3(tr + l.z * aInstB.y, aInstA.z + l.y, aInstA.x + l.x) : vec3(aInstA.x + l.x, aInstA.z + l.y, tr + l.z * aInstB.y);
+  vF = step(0.40, aPos.z); vR = step(0.40, -aPos.z); vColor = mix(vec3(0.55, 0.84, 1.0), vec3(1.0, 0.22, 0.34), aInstB.z);
+  gl_Position = uViewProj * vec4(p, 1.0);
+}`;
+    const cFs = `#version 300 es
+precision highp float;
+in vec3 vColor; in float vF, vR; out vec4 fragColor;
+void main() { fragColor = vec4(vec3(0.08, 0.12, 0.22) + vec3(0.70, 0.90, 1.0) * vF * 0.85 + vec3(1.0, 0.20, 0.34) * vR * 0.78 + vColor * 0.16, 1.0); }`;
+    const lVs = `#version 300 es
+precision highp float;
+layout(location = 0) in vec2 aCorner; layout(location = 1) in vec4 aInstA; layout(location = 2) in vec4 aInstB;
+uniform mat4 uViewProj; uniform vec3 uCamRight, uCamUp; uniform float uTime; out vec2 vUv; out vec3 vColor;
+void main() {
+  float pu = 0.78 + 0.22 * sin(uTime * 1.9 + aInstB.w); vUv = aCorner; vColor = aInstB.rgb * pu;
+  gl_Position = uViewProj * vec4(aInstA.xyz + (uCamRight * aCorner.x + uCamUp * aCorner.y) * (aInstA.w * pu), 1.0);
+}`;
+    const lFs = `#version 300 es
+precision highp float;
+in vec2 vUv; in vec3 vColor; out vec4 fragColor;
+void main() { float d = length(vUv); if (d > 1.0) discard; float g = exp(-d * d * 4.8) * 0.75 + exp(-d * d * 18.0) * 0.85; fragColor = vec4(vColor * g, g); }`;
+
+    const groundProg = createProgram(gl, gVs, gFs), buildProg = createProgram(gl, bVs, bFs), carProg = createProgram(gl, cVs, cFs), lightProg = createProgram(gl, lVs, lFs);
+    const buffers = [];
+    const addAttr = (data, loc, sz, div = 0) => {
+      const bf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, bf); gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
+      gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, sz, gl.FLOAT, false, 0, 0); if (div) gl.vertexAttribDivisor(loc, div); buffers.push(bf);
+    };
+    const bp = new Float32Array([-0.5, 0, 0.5, 0.5, 0, 0.5, 0.5, 1, 0.5, -0.5, 1, 0.5, 0.5, 0, -0.5, -0.5, 0, -0.5, -0.5, 1, -0.5, 0.5, 1, -0.5, 0.5, 0, 0.5, 0.5, 0, -0.5, 0.5, 1, -0.5, 0.5, 1, 0.5, -0.5, 0, -0.5, -0.5, 0, 0.5, -0.5, 1, 0.5, -0.5, 1, -0.5, -0.5, 1, 0.5, 0.5, 1, 0.5, 0.5, 1, -0.5, -0.5, 1, -0.5]);
+    const bn = new Float32Array([0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, -1, 0, 0, -1, 0, 0, -1, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, -1, 0, 0, -1, 0, 0, -1, 0, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0]);
+    const biArr = []; for (let f = 0; f < 5; f++) { const o = f * 4; biArr.push(o, o + 1, o + 2, o, o + 2, o + 3); }
+    const bIdx = new Uint16Array(biArr);
+
+    const gVao = gl.createVertexArray(); gl.bindVertexArray(gVao); addAttr(new Float32Array([-320, -320, 320, -320, -320, 320, 320, 320]), 0, 2);
+
+    const bVao = gl.createVertexArray(); gl.bindVertexArray(bVao); addAttr(bp, 0, 3); addAttr(bn, 1, 3);
+    const boxI = gl.createBuffer(); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, boxI); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, bIdx, gl.STATIC_DRAW); buffers.push(boxI);
+    const rng = createRng(105020), bA = new Float32Array(counts.buildings * 4), bB = new Float32Array(counts.buildings * 4);
+    let bi = 0;
+    for (let gx = -50; gx < 50; gx++) {
+      for (let gz = -50; gz < 50; gz++) {
+        if (bi >= counts.buildings) break;
+        const px = (Math.floor((gx + 50) / 5) - 9.5) * 18 + (((gx + 50) % 5) - 2) * 2.55;
+        const pz = (Math.floor((gz + 50) / 5) - 9.5) * 18 + (((gz + 50) % 5) - 2) * 2.55;
+        const rad = Math.hypot(px, pz), cb = Math.exp(-rad * rad * 0.00038);
+        let h = 2.2 + rng() * 8.5 + cb * (16 + rng() * 34); if (rng() < 0.045 && rad < 58) h *= 1.45;
+        if (rad > 74 && rad < 118) h = Math.min(h, 14 + rng() * 8);
+        const k = bi * 4; bA[k] = px; bA[k + 1] = pz; bA[k + 2] = 1.65 + rng() * 0.85; bA[k + 3] = 1.65 + rng() * 0.85;
+        bB[k] = h; bB[k + 1] = rng(); bB[k + 2] = rng(); bB[k + 3] = rng() < 0.34 ? 0.5 + rng() * 0.5 : rng() * 0.35; bi++;
+      }
+    }
+    addAttr(bA, 2, 4, 1); addAttr(bB, 3, 4, 1);
+
+    const cVao = gl.createVertexArray(); gl.bindVertexArray(cVao); addAttr(bp, 0, 3);
+    const carI = gl.createBuffer(); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, carI); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, bIdx, gl.STATIC_DRAW); buffers.push(carI);
+    const cA = new Float32Array(counts.vehicles * 4), cB = new Float32Array(counts.vehicles * 4);
+    for (let i = 0; i < counts.vehicles; i++) {
+      const k = i * 4, air = i >= 3800, av = air ? Math.floor(rng() * 7) - 3 : Math.floor(rng() * 19) - 9, dir = rng() < 0.5 ? 1 : -1;
+      cA[k] = av * 18 + dir * (0.75 + rng() * 1.15); cA[k + 1] = air ? (rng() - 0.5) * 120 : (rng() - 0.5) * 270; cA[k + 2] = air ? 9 + rng() * 20 : 0.14; cA[k + 3] = rng() < 0.5 ? 0 : 1;
+      cB[k] = air ? 8.5 + rng() * 9.5 : 4.5 + rng() * 5.8; cB[k + 1] = dir; cB[k + 2] = rng(); cB[k + 3] = air ? 0.65 + rng() * 0.28 : 0.80 + rng() * 0.30;
+    }
+    addAttr(cA, 1, 4, 1); addAttr(cB, 2, 4, 1);
+
+    const lVao = gl.createVertexArray(); gl.bindVertexArray(lVao); addAttr(new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), 0, 2);
+    const lA = new Float32Array(counts.lights * 4), lB = new Float32Array(counts.lights * 4);
+    const pal = [[0.14, 0.84, 1], [0.98, 0.2, 0.72], [1, 0.76, 0.32], [0.34, 0.62, 1], [0.24, 0.96, 0.62]];
+    for (let i = 0; i < counts.lights; i++) {
+      const k = i * 4;
+      if (i < 1200) {
+        const av = (Math.floor(rng() * 15) - 7) * 18, al = (rng() - 0.5) * 240, ax = rng() < 0.5;
+        lA[k] = ax ? av : al; lA[k + 1] = 0.8 + rng() * 5.2; lA[k + 2] = ax ? al : av; lA[k + 3] = 1.1 + rng() * 1.6;
+      } else {
+        const r = rng() * 115, a = rng() * Math.PI * 2;
+        lA[k] = Math.cos(a) * r; lA[k + 1] = 10 + rng() * 44; lA[k + 2] = Math.sin(a) * r; lA[k + 3] = 0.9 + rng() * 1.8;
+      }
+      const p = pal[Math.floor(rng() * pal.length)]; lB[k] = p[0]; lB[k + 1] = p[1]; lB[k + 2] = p[2]; lB[k + 3] = rng() * Math.PI * 2;
+    }
+    addAttr(lA, 1, 4, 1); addAttr(lB, 2, 4, 1); gl.bindVertexArray(null);
+
+    const proj = new Float32Array(16), view = new Float32Array(16), vp = new Float32Array(16);
+    const uGvp = gl.getUniformLocation(groundProg, 'uViewProj'), uGc = gl.getUniformLocation(groundProg, 'uCamPos'), uGt = gl.getUniformLocation(groundProg, 'uTime');
+    const uBvp = gl.getUniformLocation(buildProg, 'uViewProj'), uBc = gl.getUniformLocation(buildProg, 'uCamPos'), uBt = gl.getUniformLocation(buildProg, 'uTime');
+    const uCvp = gl.getUniformLocation(carProg, 'uViewProj'), uCt = gl.getUniformLocation(carProg, 'uTime');
+    const uLvp = gl.getUniformLocation(lightProg, 'uViewProj'), uLr = gl.getUniformLocation(lightProg, 'uCamRight'), uLu = gl.getUniformLocation(lightProg, 'uCamUp'), uLt = gl.getUniformLocation(lightProg, 'uTime');
+
+    return {
+      render(timeSec, w, h) {
+        const aspect = w / Math.max(1, h), orb = timeSec * 0.075 + 0.52;
+        const cx = Math.sin(orb) * 92, cy = 38 + Math.sin(timeSec * 0.16) * 4.5, cz = Math.cos(orb) * 92;
+        const tx = Math.sin(orb + 0.25) * 8, ty = 14, tz = Math.cos(orb + 0.25) * 8;
+        let fx = tx - cx, fy = ty - cy, fz = tz - cz; const fL = Math.hypot(fx, fy, fz) || 1; fx /= fL; fy /= fL; fz /= fL;
+        let rx = -fz, rz = fx; const rL = Math.hypot(rx, rz) || 1; rx /= rL; rz /= rL;
+        const ux = -rz * fy, uy = rz * fx - rx * fz, uz = rx * fy;
+        perspective(proj, 0.92, aspect, 0.8, 420); lookAt(view, cx, cy, cz, tx, ty, tz, 0, 1, 0); multiply(vp, proj, view);
+        gl.viewport(0, 0, w, h); gl.clearColor(0.065, 0.105, 0.205, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+        gl.enable(gl.DEPTH_TEST); gl.depthMask(true); gl.disable(gl.BLEND); gl.disable(gl.CULL_FACE);
+        gl.useProgram(groundProg); gl.uniformMatrix4fv(uGvp, false, vp); gl.uniform3f(uGc, cx, cy, cz); gl.uniform1f(uGt, timeSec);
+        gl.bindVertexArray(gVao); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+        gl.enable(gl.CULL_FACE); gl.cullFace(gl.BACK); gl.useProgram(buildProg); gl.uniformMatrix4fv(uBvp, false, vp); gl.uniform3f(uBc, cx, cy, cz); gl.uniform1f(uBt, timeSec);
+        gl.bindVertexArray(bVao); gl.drawElementsInstanced(gl.TRIANGLES, bIdx.length, gl.UNSIGNED_SHORT, 0, counts.buildings);
+        gl.useProgram(carProg); gl.uniformMatrix4fv(uCvp, false, vp); gl.uniform1f(uCt, timeSec);
+        gl.bindVertexArray(cVao); gl.drawElementsInstanced(gl.TRIANGLES, bIdx.length, gl.UNSIGNED_SHORT, 0, counts.vehicles); gl.disable(gl.CULL_FACE);
+        gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE); gl.depthMask(false); gl.useProgram(lightProg);
+        gl.uniformMatrix4fv(uLvp, false, vp); gl.uniform3f(uLr, rx, 0, rz); gl.uniform3f(uLu, ux, uy, uz); gl.uniform1f(uLt, timeSec);
+        gl.bindVertexArray(lVao); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, counts.lights);
+        gl.depthMask(true); gl.disable(gl.BLEND); gl.bindVertexArray(null);
+      },
+      dispose() {
+        buffers.forEach((b) => gl.deleteBuffer(b));
+        gl.deleteVertexArray(gVao); gl.deleteVertexArray(bVao); gl.deleteVertexArray(cVao); gl.deleteVertexArray(lVao);
+        gl.deleteProgram(groundProg); gl.deleteProgram(buildProg); gl.deleteProgram(carProg); gl.deleteProgram(lightProg);
+      },
+    };
+  }
+
   // --- DOM bindings & runner ---
   const $ = (id) => document.getElementById(id);
   const stageSection = $('stageSection');
@@ -1319,8 +1689,12 @@ void main() {
       activeScene = createBubbleScene(gl, spec.count);
     } else if (spec.id === 'volumetric') {
       activeScene = createVolumetricScene(gl, spec.count);
-    } else {
+    } else if (spec.id === 'caustics') {
       activeScene = createCausticsScene(gl, spec.count);
+    } else if (spec.id === 'refraction') {
+      activeScene = createRefractionScene(gl, spec.count);
+    } else {
+      activeScene = createMegaCityScene(gl, MEGA_CITY_COUNTS);
     }
     lastTs = performance.now();
     lastHudTs = 0;
@@ -1343,6 +1717,8 @@ void main() {
   $('btnRunBubbles').addEventListener('click', () => startSuite(['bubbles']));
   $('btnRunVolumetric').addEventListener('click', () => startSuite(['volumetric']));
   $('btnRunCaustics').addEventListener('click', () => startSuite(['caustics']));
+  $('btnRunRefraction').addEventListener('click', () => startSuite(['refraction']));
+  $('btnRunMegaCity').addEventListener('click', () => startSuite(['megacity']));
   $('btnRerun').addEventListener('click', () => startSuite());
   $('btnPause').addEventListener('click', () => {
     paused = !paused;

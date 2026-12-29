@@ -6,7 +6,7 @@
     <title>3D HTML5 Benchmark — WebGL 2 GPU Suite</title>
     <meta
       name="description"
-      content="Đo hiệu năng GPU WebGL 2: Fish Tank, Bubble Rendering (24.000 đối tượng cố định), Volumetric Light và Caustics (256 nguồn sáng/vùng hiệu ứng cố định) ở độ phân giải 1920 × 1080 trong 30 giây."
+      content="Đo hiệu năng GPU WebGL 2 gồm 6 bài: Fish Tank, Bubble Rendering, Volumetric Light, Caustics, Refraction Rendering và Mega City ở độ phân giải 1920 × 1080 trong 30 giây."
     />
     <link rel="stylesheet" href="styles.css" />
   </head>
@@ -28,7 +28,7 @@
         <div class="container-wide">
           <div class="stage-header">
             <div>
-              <p id="stageMeta" class="stage-meta">Bài 1/4 · WebGL 2 · 24.000 cố định · 1920 × 1080</p>
+              <p id="stageMeta" class="stage-meta">Bài 1/6 · WebGL 2 · 24.000 cố định · 1920 × 1080</p>
               <h2 id="stageTitle" class="stage-title">Fish Tank</h2>
             </div>
             <div class="stage-actions">
@@ -74,14 +74,14 @@
         <p class="eyebrow">WebGL 2 · Full HD 1920 × 1080</p>
         <h1>3D HTML5 Benchmark</h1>
         <p class="hero-copy">
-          Nhấn <strong>Start</strong> để chạy liên tiếp cả 4 bài kiểm tra GPU gồm <strong>Fish Tank</strong>, <strong>Bubble Rendering</strong>, <strong>Volumetric Light</strong> và <strong>Caustics</strong>. Mỗi bài chạy cố định 30 giây ở độ phân giải Full HD.
+          Nhấn <strong>Start</strong> để chạy liên tiếp cả 6 bài kiểm tra GPU gồm <strong>Fish Tank</strong>, <strong>Bubble Rendering</strong>, <strong>Volumetric Light</strong>, <strong>Caustics</strong>, <strong>Refraction Rendering</strong> và <strong>Mega City</strong>. Mỗi bài chạy cố định 30 giây ở độ phân giải Full HD.
         </p>
         <div class="hero-actions">
           <button id="btnStartHero" class="btn btn-primary btn-lg" type="button">Start — Chạy tất cả</button>
           <a href="#specs" class="btn btn-secondary btn-lg">Xem thông số</a>
         </div>
         <dl class="kpi-strip">
-          <div><dt>Số bài kiểm tra</dt><dd class="mono">4 bài GPU</dd></div>
+          <div><dt>Số bài kiểm tra</dt><dd class="mono">6 bài GPU</dd></div>
           <div><dt>Độ phân giải</dt><dd class="mono">1920 × 1080</dd></div>
           <div><dt>Thời gian mỗi bài</dt><dd class="mono">30 giây</dd></div>
           <div><dt>Công nghệ</dt><dd class="mono">WebGL 2</dd></div>
@@ -89,7 +89,7 @@
       </section>
 
       <section id="specs" class="container section-bordered">
-        <h2>Bốn bài kiểm tra GPU</h2>
+        <h2>Sáu bài kiểm tra GPU</h2>
         <div class="specs-grid">
           <article class="card">
             <p class="meta">GPU Benchmark · WebGL 2 · 30 giây</p>
@@ -146,6 +146,34 @@
             </dl>
             <button id="btnRunCaustics" class="btn btn-outline" type="button">Chạy riêng Caustics</button>
           </article>
+
+          <article class="card">
+            <p class="meta">GPU Benchmark · WebGL 2 · 30 giây</p>
+            <h3>5. Refraction Rendering</h3>
+            <p class="card-desc">
+              2.000 quả cầu kính chuyển động đồng thời với hiệu ứng khúc xạ ánh sáng, biến dạng hình ảnh xuyên kính và phản chiếu Fresnel trên sàn caro xanh trắng cùng khối lập phương trung tâm.
+            </p>
+            <dl class="spec-dl">
+              <div><dt>Số lượng quả cầu</dt><dd class="mono">2.000 cố định</dd></div>
+              <div><dt>Độ phân giải</dt><dd class="mono">1920 × 1080 (Full HD)</dd></div>
+              <div class="full"><dt>Đo lường</dt><dd>FPS trung bình · FPS thấp nhất · Frame Time (ms)</dd></div>
+            </dl>
+            <button id="btnRunRefraction" class="btn btn-outline" type="button">Chạy riêng Refraction Rendering</button>
+          </article>
+
+          <article class="card">
+            <p class="meta">GPU Benchmark · WebGL 2 · 30 giây</p>
+            <h3>6. Mega City</h3>
+            <p class="card-desc">
+              Đại đô thị đêm 3D quy mô lớn kiểm tra đồ họa 3D, bóng đổ và ánh sáng với 10.000 tòa nhà, 5.000 phương tiện chuyển động và 2.000 nguồn sáng neon.
+            </p>
+            <dl class="spec-dl">
+              <div><dt>Quy mô cố định</dt><dd class="mono">10.000 tòa · 5.000 xe · 2.000 đèn</dd></div>
+              <div><dt>Độ phân giải</dt><dd class="mono">1920 × 1080 (1080p)</dd></div>
+              <div class="full"><dt>Kết quả</dt><dd>FPS · ms/frame · Điểm GPU</dd></div>
+            </dl>
+            <button id="btnRunMegaCity" class="btn btn-outline" type="button">Chạy riêng Mega City</button>
+          </article>
         </div>
       </section>
 
@@ -162,7 +190,7 @@
         </div>
 
         <div id="resultsEmpty" class="empty-box">
-          Chưa có kết quả đo. Nhấn <strong>Start</strong> để chạy cả 4 bài kiểm tra GPU.
+          Chưa có kết quả đo. Nhấn <strong>Start</strong> để chạy cả 6 bài kiểm tra GPU.
         </div>
 
         <div id="resultsContent" class="hidden">
@@ -200,7 +228,7 @@
     <footer class="footer">
       <div class="container footer-inner">
         <span>3D HTML5 Benchmark · WebGL 2 GPU Test Suite</span>
-        <span>Fish Tank · Bubble Rendering · Volumetric Light · Caustics · 1920 × 1080 · 30 giây</span>
+        <span>Fish Tank · Bubble Rendering · Volumetric Light · Caustics · Refraction · Mega City · 1920 × 1080 · 30 giây</span>
       </div>
     </footer>
 
