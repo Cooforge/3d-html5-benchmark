@@ -7,6 +7,8 @@
   const FIXED_LIGHT_COUNT = 256;
   const FIXED_REFRACTION_COUNT = 2000;
   const MEGA_CITY_COUNTS = { buildings: 10000, vehicles: 5000, lights: 2000 };
+  const MEGA_FOREST_COUNTS = { trees: 25000, leaves: 1000000, lights: 1500 };
+  const MOUNTAIN_COUNTS = { peaks: 500, polygons: 8000000, elevationM: 5000 };
   const DURATION_MS = 30000;
 
   const TESTS = [
@@ -19,6 +21,18 @@
       id: 'megacity',
       name: 'Mega City',
       count: MEGA_CITY_COUNTS.buildings + MEGA_CITY_COUNTS.vehicles + MEGA_CITY_COUNTS.lights,
+      durationMs: DURATION_MS,
+    },
+    {
+      id: 'megaforest',
+      name: 'Mega Forest',
+      count: MEGA_FOREST_COUNTS.trees + MEGA_FOREST_COUNTS.leaves + MEGA_FOREST_COUNTS.lights,
+      durationMs: DURATION_MS,
+    },
+    {
+      id: 'mountain',
+      name: 'Mountain Terrain',
+      count: MOUNTAIN_COUNTS.peaks,
       durationMs: DURATION_MS,
     },
   ];
@@ -1499,6 +1513,289 @@ void main() { float d = length(vUv); if (d > 1.0) discard; float g = exp(-d * d 
     };
   }
 
+  // --- Scene 7: Mega Forest (25,000 trees, 1,000,000 leaves, 1,500 light shafts/motes) ---
+  function createMegaForestScene(gl, counts) {
+    const ravineCX = (z) => Math.sin(z * 0.042) * 3.8 + Math.sin(z * 0.017) * 2.2;
+    const terrainH = (x, z) => {
+      const dx = Math.abs(x - ravineCX(z));
+      const valley = Math.pow(Math.max(0, dx - 3.6), 1.48) * 0.21;
+      const slopeUp = Math.max(0, -z - 8) * 0.045;
+      const rough = Math.sin(x * 0.23 + z * 0.17) * 0.42 + Math.cos(x * 0.52 - z * 0.41) * 0.18 + Math.sin(z * 0.09) * 0.35;
+      return valley + slopeUp + rough;
+    };
+    const skyProg = createProgram(gl,
+      `#version 300 es\nprecision highp float;\nlayout(location=0) in vec2 aPos;\nout vec2 vUv;\nvoid main(){vUv=aPos*0.5+0.5;gl_Position=vec4(aPos,0.9999,1.0);}`,
+      `#version 300 es\nprecision highp float;\nin vec2 vUv;\nuniform float uTime;\nout vec4 fragColor;\nvoid main(){vec2 uv=vUv;float h=clamp(uv.y,0.0,1.0);vec3 col=mix(vec3(0.46,0.49,0.40),vec3(0.76,0.78,0.67),smoothstep(0.0,0.52,h));col=mix(col,vec3(0.56,0.66,0.76),smoothstep(0.58,1.0,h));float d=length((uv-vec2(0.52+sin(uTime*0.08)*0.03,0.68))*vec2(1.4,1.0));col+=vec3(0.32,0.30,0.20)*exp(-d*d*5.2);float dap=sin(uv.x*38.0+sin(uv.y*12.0))*cos(uv.x*19.0-uv.y*9.0);col=mix(col,vec3(0.18,0.22,0.14),smoothstep(0.70,0.98,h)*smoothstep(-0.2,0.8,dap)*0.28);fragColor=vec4(col,1.0);}`
+    );
+    const terProg = createProgram(gl,
+      `#version 300 es\nprecision highp float;\nlayout(location=0) in vec3 aPos;\nlayout(location=1) in vec3 aN;\nuniform mat4 uVP;\nout vec3 vP,vN;\nvoid main(){vP=aPos;vN=aN;gl_Position=uVP*vec4(aPos,1.0);}`,
+      `#version 300 es\nprecision highp float;\nin vec3 vP,vN;\nuniform vec3 uCam;\nuniform float uTime;\nout vec4 fragColor;\nfloat h21(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}\nvoid main(){vec3 n=normalize(vN);float dist=length(vP-uCam);float fog=clamp(1.0-exp(-dist*dist*0.00072),0.0,1.0);float n1=sin(vP.x*0.65+vP.z*0.42)*cos(vP.x*0.31-vP.z*0.58);float slope=clamp(1.0-n.y,0.0,1.0);vec3 col=mix(vec3(0.11,0.10,0.08),vec3(0.22,0.29,0.13),smoothstep(-0.35,0.45,n1)*(1.0-slope*0.7));col=mix(col,vec3(0.24,0.24,0.22),smoothstep(0.18,0.55,slope));float sp=h21(floor(vP.xz*4.5));col=mix(col,vec3(0.40,0.49,0.22),smoothstep(0.45,0.85,n1)*smoothstep(0.35,0.05,slope)*smoothstep(0.84,0.96,sp)*0.85);float ndl=max(dot(n,normalize(vec3(0.55,0.68,-0.48))),0.0);float band=smoothstep(-0.2,0.55,sin((vP.x*0.42+vP.z*0.36)*1.5+sin(vP.z*0.22)));float dap=smoothstep(-0.15,0.65,sin(vP.x*0.95+uTime*0.18)*cos(vP.z*0.82-uTime*0.14));float sm=(0.34+0.66*band)*(0.58+0.42*dap);vec3 lit=col*(vec3(0.28,0.32,0.26)+vec3(0.95,0.92,0.70)*ndl*sm*1.25);fragColor=vec4(mix(lit,vec3(0.58,0.61,0.52),fog),1.0);}`
+    );
+    const trunkProg = createProgram(gl,
+      `#version 300 es\nprecision highp float;\nlayout(location=0) in vec3 aPos;\nlayout(location=1) in vec3 aN;\nlayout(location=2) in vec4 aA;\nlayout(location=3) in vec4 aB;\nuniform mat4 uVP;\nuniform vec3 uCam;\nuniform float uTime;\nout vec3 vN,vP;\nout float vH,vS;\nvoid main(){vec3 tc=aA.xyz-uCam;vec4 bc=uVP*vec4(aA.xyz+vec3(0.0,aB.x*0.35,0.0),1.0);if(dot(tc,tc)>4200.0||bc.w<-2.0||abs(bc.x)>bc.w*1.28+2.5){gl_Position=vec4(2.0,2.0,2.0,1.0);return;}float h=aPos.y;float sw=h*h*0.22*sin(uTime*0.65+aB.w*19.0);float fl=1.0+exp(-h*9.0)*0.62;vec3 wp=vec3(aPos.x*aA.w*fl+h*aB.y+sw,h*aB.x-0.35,aPos.z*aA.w*fl+h*aB.z)+aA.xyz;vN=normalize(vec3(aN.x,aN.y*0.5,aN.z));vP=wp;vH=h;vS=aB.w;gl_Position=uVP*vec4(wp,1.0);}`,
+      `#version 300 es\nprecision highp float;\nin vec3 vN,vP;\nin float vH,vS;\nuniform vec3 uCam;\nout vec4 fragColor;\nvoid main(){float d2=dot(vP-uCam,vP-uCam);float fog=clamp(1.0-exp(-d2*0.00068),0.0,1.0);vec3 fc=vec3(0.62,0.64,0.54);if(fog>0.94){fragColor=vec4(fc,1.0);return;}vec3 n=normalize(vN);float ang=n.x*9.5+n.z*8.2+vS*31.0;float wp=sin(vP.y*1.9+ang*0.4)*1.15;float rA=abs(sin(ang*1.8+wp));float rB=abs(sin(ang*4.3-vP.y*0.85+wp*0.7));float cr=sin(vP.y*14.0+ang*3.1)*0.5+0.5;float bt=clamp(rA*0.58+rB*0.28+cr*0.14,0.0,1.0);vec3 bark=mix(vec3(0.08,0.07,0.06),vec3(0.24,0.22,0.19),smoothstep(0.18,0.85,bt));bark=mix(bark,vec3(0.35,0.36,0.30),smoothstep(0.72,0.96,rA*rB)*0.38);float mn=smoothstep(0.25,0.78,sin(ang*1.3+vP.y*1.6)*0.5+0.5);float mm=exp(-vH*3.8)*(0.45+0.55*clamp(-n.x*0.65+0.35,0.0,1.0))*mn;bark=mix(bark,vec3(0.20,0.26,0.11),mm*0.82);float ndl=max(dot(n,normalize(vec3(0.55,0.68,-0.48))),0.0);float rim=pow(max(1.0-max(dot(n,normalize(uCam-vP)),0.0),0.0),2.4);vec3 col=bark*(vec3(0.30,0.33,0.27)+vec3(0.98,0.93,0.72)*ndl*1.05)+vec3(0.34,0.36,0.28)*rim*(0.30+0.55*smoothstep(0.12,0.85,vH));fragColor=vec4(mix(col,fc,fog),1.0);}`
+    );
+    const canProg = createProgram(gl,
+      `#version 300 es\nprecision highp float;\nlayout(location=0) in vec2 aQ;\nlayout(location=1) in vec4 aA;\nlayout(location=2) in vec4 aB;\nuniform mat4 uVP;\nuniform vec3 uR,uU,uCam;\nuniform float uTime;\nout vec2 vUv;\nout vec3 vP;\nout float vS,vC,vB;\nvoid main(){vec3 tc=aA.xyz-uCam;vec4 cc=uVP*vec4(aA.xyz,1.0);if(dot(tc,tc)>3800.0||cc.w<0.5||abs(cc.x)>cc.w*1.18||abs(cc.y)>cc.w*1.18){gl_Position=vec4(2.0,2.0,2.0,1.0);return;}float w=sin(uTime*1.15+aB.x*23.0+aQ.y*1.6)*(0.24+aB.w*0.10);float s=aB.w>0.5?min(aA.w*0.85,1.6):min(aA.w*0.34,2.2);vec3 wp=aA.xyz+uR*(aQ.x*s+w)+uU*(aQ.y*s*(0.72+aB.w*0.22));vUv=aQ;vP=wp;vS=aB.x;vC=aB.z;vB=aB.w;gl_Position=uVP*vec4(wp,1.0);}`,
+      `#version 300 es\nprecision highp float;\nin vec2 vUv;\nin vec3 vP;\nin float vS,vC,vB;\nuniform vec3 uCam;\nout vec4 fragColor;\nfloat lh(vec2 p){p=fract(p*vec2(127.1,311.7));p+=dot(p,p+34.5);return fract(p.x*p.y);}\nfloat ln(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.0-2.0*f);return mix(mix(lh(i),lh(i+vec2(1,0)),f.x),mix(lh(i+vec2(0,1)),lh(i+vec2(1,1)),f.x),f.y);}\nvoid main(){float r2=dot(vUv,vUv);if(r2>0.98)discard;vec2 fp=vUv*(4.6+vB*2.2)+vec2(vS*17.3,vS*9.7);float n1=ln(fp),n2=ln(fp*2.7+vec2(3.1,-2.4)),n3=ln(fp*6.2-vec2(1.7,5.2));float rad=1.0-smoothstep(0.08,0.94,r2);if((n1*0.5+n2*0.32+n3*0.18)*rad<0.24)discard;if(r2>0.35&&n3<0.34)discard;float fog=clamp(1.0-exp(-dot(vP-uCam,vP-uCam)*0.00068),0.0,1.0);vec3 dg=mix(vec3(0.06,0.09,0.04),vec3(0.11,0.15,0.06),vC);vec3 mg=mix(vec3(0.15,0.21,0.08),vec3(0.22,0.29,0.11),vC);vec3 st=mix(vec3(0.30,0.38,0.15),vec3(0.40,0.46,0.20),vC);float tl=clamp(vUv.y*0.45+0.42+(n2-0.5)*0.55+(n3-0.5)*0.35,0.0,1.0);vec3 col=mix(mix(dg,mg,smoothstep(0.15,0.65,tl)),st,smoothstep(0.68,0.96,tl)*(0.65+0.35*vB))*(0.62+0.38*smoothstep(0.0,0.55,r2+n2*0.25));fragColor=vec4(mix(col,vec3(0.62,0.64,0.54),fog*0.94),1.0);}`
+    );
+    const boProg = createProgram(gl,
+      `#version 300 es\nprecision highp float;\nlayout(location=0) in vec3 aPos;\nlayout(location=1) in vec3 aN;\nlayout(location=2) in vec4 aA;\nlayout(location=3) in vec4 aB;\nuniform mat4 uVP;\nout vec3 vN,vP;\nout float vM,vS;\nvoid main(){float c=cos(aB.y),s=sin(aB.y);vec3 sp=vec3(aPos.x*aA.w,aPos.y*aB.x,aPos.z*aA.w);vN=normalize(vec3(c*aN.x-s*aN.z,aN.y,s*aN.x+c*aN.z));vP=vec3(c*sp.x-s*sp.z,sp.y,s*sp.x+c*sp.z)+aA.xyz;vM=aB.w;vS=aB.z;gl_Position=uVP*vec4(vP,1.0);}`,
+      `#version 300 es\nprecision highp float;\nin vec3 vN,vP;\nin float vM,vS;\nuniform vec3 uCam;\nout vec4 fragColor;\nvoid main(){vec3 n=normalize(vN);float fog=clamp(1.0-exp(-dot(vP-uCam,vP-uCam)*0.00072),0.0,1.0);vec3 col=mix(mix(vec3(0.18,0.19,0.18),vec3(0.36,0.35,0.31),sin(vP.x*3.8+vS*15.0)*cos(vP.z*3.4+vP.y*2.5)*0.5+0.5),vec3(0.28,0.35,0.16),smoothstep(0.32,0.78,n.y)*vM*0.72);float ndl=max(dot(n,normalize(vec3(0.55,0.68,-0.48))),0.0);fragColor=vec4(mix(col*(vec3(0.24,0.27,0.24)+vec3(1.02,0.96,0.74)*ndl*1.15),vec3(0.58,0.61,0.52),fog),1.0);}`
+    );
+    const lProg = createProgram(gl,
+      `#version 300 es\nprecision highp float;\nlayout(location=0) in vec2 aQ;\nlayout(location=1) in vec4 aA;\nlayout(location=2) in vec4 aB;\nuniform mat4 uVP;\nuniform vec3 uR,uU,uCam;\nuniform float uTime;\nout vec2 vUv;\nout float vSh,vBr;\nvoid main(){vec3 tc=aA.xyz-uCam;if(dot(tc,tc)>3600.0){gl_Position=vec4(2.0,2.0,2.0,1.0);return;}float t=uTime*aB.w+aB.x;vec3 b=aA.xyz;if(aB.y<0.5){b.x+=sin(t*0.7)*0.55;b.y+=sin(t*0.45)*0.35;}float w=aB.y>0.5?aA.w*0.42:aA.w;float h=aB.y>0.5?aA.w*2.8:aA.w;vec3 dR=aB.y>0.5?normalize(uR*0.88-uU*0.48):uR;vec3 dU=aB.y>0.5?normalize(uU*0.88+uR*0.48):uU;vUv=aQ;vSh=aB.y;vBr=aB.z*(0.82+0.18*sin(t*1.1));gl_Position=uVP*vec4(b+dR*(aQ.x*w)+dU*(aQ.y*h),1.0);}`,
+      `#version 300 es\nprecision highp float;\nin vec2 vUv;\nin float vSh,vBr;\nout vec4 fragColor;\nvoid main(){float al=0.0;vec3 col=vec3(0.92,0.94,0.74);if(vSh>0.5){float xf=smoothstep(1.0,0.0,abs(vUv.x));al=xf*xf*smoothstep(1.0,0.12,abs(vUv.y))*0.11*vBr;}else{float r=length(vUv);if(r>1.0)discard;al=pow(1.0-r,2.8)*0.24*vBr;col=vec3(1.0,0.95,0.70);}fragColor=vec4(col*al,al);}`
+    );
+
+    const bufs = [];
+    const mk = () => { const b = gl.createBuffer(); bufs.push(b); return b; };
+    const quad = mk();
+    gl.bindBuffer(gl.ARRAY_BUFFER, quad);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1, 1,-1, -1,1, 1,1]), gl.STATIC_DRAW);
+
+    const skyVao = gl.createVertexArray();
+    gl.bindVertexArray(skyVao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, quad);
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+
+    // Terrain 76x76
+    const gn = 76, tp = [], tn = [], ti = [];
+    for (let iz = 0; iz <= gn; iz++) {
+      const z = -110 + (134 * iz) / gn;
+      for (let ix = 0; ix <= gn; ix++) {
+        const x = (ix / gn - 0.5) * 130;
+        tp.push(x, terrainH(x, z), z);
+        const e = 0.45, nx = terrainH(x - e, z) - terrainH(x + e, z), nz = terrainH(x, z - e) - terrainH(x, z + e), l = Math.hypot(nx, 2 * e, nz) || 1;
+        tn.push(nx / l, (2 * e) / l, nz / l);
+      }
+    }
+    for (let iz = 0; iz < gn; iz++) for (let ix = 0; ix < gn; ix++) { const a = iz * (gn + 1) + ix; ti.push(a, a + gn + 1, a + 1, a + 1, a + gn + 1, a + gn + 2); }
+    const terVao = gl.createVertexArray();
+    gl.bindVertexArray(terVao);
+    const tpB = mk(); gl.bindBuffer(gl.ARRAY_BUFFER, tpB); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(tp), gl.STATIC_DRAW); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
+    const tnB = mk(); gl.bindBuffer(gl.ARRAY_BUFFER, tnB); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(tn), gl.STATIC_DRAW); gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 0, 0);
+    const tiB = mk(); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, tiB); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array(ti), gl.STATIC_DRAW);
+
+    const rng = createRng(20261229);
+    const treeN = counts.trees, bushN = 600, canN = treeN + bushN;
+    const tA = new Float32Array(treeN * 4), tB = new Float32Array(treeN * 4);
+    const cA = new Float32Array(canN * 4), cB = new Float32Array(canN * 4);
+    const hero = [[6.6,-7.2,1.32,31],[10.8,-13.5,1.08,32],[-6.9,-9.8,0.98,30],[-5.8,-17.5,0.74,29],[5.8,-20.5,0.66,29],[-10.2,-21,0.94,31],[-4.2,-28,0.62,28],[4.6,-28.5,0.78,30]];
+    for (let i = 0; i < treeN; i++) {
+      let x, z, rad, ht;
+      if (i < hero.length) { [x, z, rad, ht] = hero[i]; }
+      else {
+        if (rng() < 0.10) { z = 1 - rng() * 52; x = ravineCX(z) + (rng() < 0.5 ? -1 : 1) * (8.2 + rng() * 28); }
+        else { z = -18 - Math.pow(rng(), 0.72) * 98; x = (rng() - 0.5) * 150; const cx = ravineCX(z); if (z > -28 && Math.abs(x - cx) < 7.2) x += x < cx ? -7.5 : 7.5; }
+        rad = 0.24 + Math.pow(rng(), 2.4) * 0.72; ht = 17 + rng() * 19;
+      }
+      const yb = terrainH(x, z), lx = (rng() - 0.5) * 0.7, lz = (rng() - 0.5) * 0.7, sd = rng(), o = i * 4;
+      tA[o] = x; tA[o+1] = yb; tA[o+2] = z; tA[o+3] = rad;
+      tB[o] = ht; tB[o+1] = lx; tB[o+2] = lz; tB[o+3] = sd;
+      cA[o] = x + lx * 0.8; cA[o+1] = yb + ht * (0.58 + rng() * 0.26); cA[o+2] = z + lz * 0.8; cA[o+3] = 2.8 + rad * 3.4 + rng() * 1.4;
+      cB[o] = sd; cB[o+1] = (rng() - 0.5) * 0.4; cB[o+2] = rng(); cB[o+3] = 0;
+    }
+    for (let i = 0; i < bushN; i++) {
+      const o = (treeN + i) * 4, z = -2.5 - rng() * 58, x = ravineCX(z) + (rng() < 0.5 ? -1 : 1) * (3.6 + rng() * 16), s = 0.48 + rng() * 0.82;
+      cA[o] = x; cA[o+1] = terrainH(x, z) + s * 0.42; cA[o+2] = z; cA[o+3] = s;
+      cB[o] = rng(); cB[o+1] = 0; cB[o+2] = 0.35 + rng() * 0.55; cB[o+3] = 1;
+    }
+
+    const seg = 6, kp = [], kn = [], ki = [];
+    for (let r = 0; r <= 1; r++) for (let i = 0; i <= seg; i++) { const a = (i / seg) * Math.PI * 2, cx = Math.cos(a), cz = Math.sin(a), rr = r ? 0.56 : 1; kp.push(cx * rr, r, cz * rr); kn.push(cx, 0.08, cz); }
+    for (let i = 0; i < seg; i++) { const a = i, b = i + 1, c = seg + 1 + i, d = c + 1; ki.push(a, c, b, b, c, d); }
+    const trVao = gl.createVertexArray();
+    gl.bindVertexArray(trVao);
+    const trP = mk(); gl.bindBuffer(gl.ARRAY_BUFFER, trP); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(kp), gl.STATIC_DRAW); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
+    const trN = mk(); gl.bindBuffer(gl.ARRAY_BUFFER, trN); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(kn), gl.STATIC_DRAW); gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 0, 0);
+    const trI = mk(); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, trI); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array(ki), gl.STATIC_DRAW);
+    const trA = mk(); gl.bindBuffer(gl.ARRAY_BUFFER, trA); gl.bufferData(gl.ARRAY_BUFFER, tA, gl.STATIC_DRAW); gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 4, gl.FLOAT, false, 0, 0); gl.vertexAttribDivisor(2, 1);
+    const trB = mk(); gl.bindBuffer(gl.ARRAY_BUFFER, trB); gl.bufferData(gl.ARRAY_BUFFER, tB, gl.STATIC_DRAW); gl.enableVertexAttribArray(3); gl.vertexAttribPointer(3, 4, gl.FLOAT, false, 0, 0); gl.vertexAttribDivisor(3, 1);
+
+    const canVao = gl.createVertexArray();
+    gl.bindVertexArray(canVao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, quad); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+    const cAB = mk(); gl.bindBuffer(gl.ARRAY_BUFFER, cAB); gl.bufferData(gl.ARRAY_BUFFER, cA, gl.STATIC_DRAW); gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 4, gl.FLOAT, false, 0, 0); gl.vertexAttribDivisor(1, 1);
+    const cBB = mk(); gl.bindBuffer(gl.ARRAY_BUFFER, cBB); gl.bufferData(gl.ARRAY_BUFFER, cB, gl.STATIC_DRAW); gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 4, gl.FLOAT, false, 0, 0); gl.vertexAttribDivisor(2, 1);
+
+    const boN = 140, bA = new Float32Array(boN * 4), bB = new Float32Array(boN * 4);
+    const hBo = [[-4.1,-3.5,2.35,1.55],[2.6,-5.2,1.65,1.25],[-6.6,-11.5,2.8,2.0],[0.8,-11.2,1.1,0.72],[-2.4,-14.2,1.4,0.95]];
+    for (let i = 0; i < boN; i++) {
+      let x, z, sxz, sy;
+      if (i < hBo.length) { [x, z, sxz, sy] = hBo[i]; }
+      else { z = 4 - rng() * 54; x = ravineCX(z) + (rng() - 0.5) * 26; sxz = 0.55 + Math.pow(rng(), 1.8) * 1.95; sy = sxz * (0.48 + rng() * 0.42); }
+      const o = i * 4; bA[o] = x; bA[o+1] = terrainH(x, z) - sy * 0.25; bA[o+2] = z; bA[o+3] = sxz;
+      bB[o] = sy; bB[o+1] = rng() * Math.PI * 2; bB[o+2] = rng(); bB[o+3] = 0.35 + rng() * 0.65;
+    }
+    const brng = createRng(7013), bp = [], bn = [], bi = [];
+    for (let iv = 0; iv <= 5; iv++) for (let iu = 0; iu <= 7; iu++) {
+      const ph = (iv / 5) * Math.PI, th = (iu / 7) * Math.PI * 2, sx = Math.sin(ph) * Math.cos(th), sy = Math.cos(ph), sz = Math.sin(ph) * Math.sin(th), bm = 0.8 + (iu === 7 ? 0.12 : brng() * 0.28);
+      bp.push(sx * bm, (sy * 0.72 + 0.15) * bm, sz * bm); bn.push(sx, sy, sz);
+    }
+    for (let iv = 0; iv < 5; iv++) for (let iu = 0; iu < 7; iu++) { const a = iv * 8 + iu; bi.push(a, a + 1, a + 8, a + 1, a + 9, a + 8); }
+    const boVao = gl.createVertexArray();
+    gl.bindVertexArray(boVao);
+    const boP = mk(); gl.bindBuffer(gl.ARRAY_BUFFER, boP); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(bp), gl.STATIC_DRAW); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
+    const boNrm = mk(); gl.bindBuffer(gl.ARRAY_BUFFER, boNrm); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(bn), gl.STATIC_DRAW); gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 0, 0);
+    const boI = mk(); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, boI); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array(bi), gl.STATIC_DRAW);
+    const boA = mk(); gl.bindBuffer(gl.ARRAY_BUFFER, boA); gl.bufferData(gl.ARRAY_BUFFER, bA, gl.STATIC_DRAW); gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 4, gl.FLOAT, false, 0, 0); gl.vertexAttribDivisor(2, 1);
+    const boB = mk(); gl.bindBuffer(gl.ARRAY_BUFFER, boB); gl.bufferData(gl.ARRAY_BUFFER, bB, gl.STATIC_DRAW); gl.enableVertexAttribArray(3); gl.vertexAttribPointer(3, 4, gl.FLOAT, false, 0, 0); gl.vertexAttribDivisor(3, 1);
+
+    const lN = counts.lights, lA = new Float32Array(lN * 4), lB = new Float32Array(lN * 4);
+    for (let i = 0; i < lN; i++) {
+      const o = i * 4, sh = i < 24, z = (sh ? -8 : 2) - rng() * 48, x = ravineCX(z) + (rng() - 0.5) * (sh ? 14 : 24);
+      lA[o] = x; lA[o+1] = terrainH(x, z) + (sh ? 8.5 + rng() * 6.5 : 0.6 + rng() * 12); lA[o+2] = z; lA[o+3] = sh ? 3.4 + rng() * 3.6 : 0.045 + rng() * 0.075;
+      lB[o] = rng() * Math.PI * 2; lB[o+1] = sh ? 1 : 0; lB[o+2] = sh ? 0.72 + rng() * 0.5 : 0.4 + rng() * 0.55; lB[o+3] = sh ? 0.12 + rng() * 0.1 : 0.35 + rng() * 0.65;
+    }
+    const lVao = gl.createVertexArray();
+    gl.bindVertexArray(lVao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, quad); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+    const lAB = mk(); gl.bindBuffer(gl.ARRAY_BUFFER, lAB); gl.bufferData(gl.ARRAY_BUFFER, lA, gl.STATIC_DRAW); gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 4, gl.FLOAT, false, 0, 0); gl.vertexAttribDivisor(1, 1);
+    const lBB = mk(); gl.bindBuffer(gl.ARRAY_BUFFER, lBB); gl.bufferData(gl.ARRAY_BUFFER, lB, gl.STATIC_DRAW); gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 4, gl.FLOAT, false, 0, 0); gl.vertexAttribDivisor(2, 1);
+
+    const proj = new Float32Array(16), view = new Float32Array(16), vp = new Float32Array(16);
+    return {
+      render(t, w, h) {
+        gl.viewport(0, 0, w, h); gl.clearColor(0.28, 0.31, 0.25, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+        const cz = 4.2 - Math.sin(t * 0.14) * 3.8, cx = ravineCX(cz) + Math.sin(t * 0.21) * 1.1, cy = terrainH(cx, cz) + 2.6;
+        const tz = cz - 24, tx = ravineCX(tz) + 0.6, ty = terrainH(tx, tz) + 4.4;
+        perspective(proj, (52 * Math.PI) / 180, w / h, 0.2, 220); lookAt(view, cx, cy, cz, tx, ty, tz, 0, 1, 0); multiply(vp, proj, view);
+        const rX = view[0], rY = view[4], rZ = view[8], uX = view[1], uY = view[5], uZ = view[9];
+        gl.disable(gl.DEPTH_TEST); gl.disable(gl.BLEND); gl.useProgram(skyProg); gl.uniform1f(gl.getUniformLocation(skyProg,'uTime'),t); gl.bindVertexArray(skyVao); gl.drawArrays(gl.TRIANGLE_STRIP,0,4);
+        gl.enable(gl.DEPTH_TEST); gl.depthMask(true); gl.disable(gl.CULL_FACE); gl.useProgram(terProg); gl.uniformMatrix4fv(gl.getUniformLocation(terProg,'uVP'),false,vp); gl.uniform3f(gl.getUniformLocation(terProg,'uCam'),cx,cy,cz); gl.uniform1f(gl.getUniformLocation(terProg,'uTime'),t); gl.bindVertexArray(terVao); gl.drawElements(gl.TRIANGLES,ti.length,gl.UNSIGNED_SHORT,0);
+        gl.enable(gl.CULL_FACE); gl.useProgram(boProg); gl.uniformMatrix4fv(gl.getUniformLocation(boProg,'uVP'),false,vp); gl.uniform3f(gl.getUniformLocation(boProg,'uCam'),cx,cy,cz); gl.bindVertexArray(boVao); gl.drawElementsInstanced(gl.TRIANGLES,bi.length,gl.UNSIGNED_SHORT,0,boN);
+        gl.useProgram(trunkProg); gl.uniformMatrix4fv(gl.getUniformLocation(trunkProg,'uVP'),false,vp); gl.uniform1f(gl.getUniformLocation(trunkProg,'uTime'),t); gl.uniform3f(gl.getUniformLocation(trunkProg,'uCam'),cx,cy,cz); gl.bindVertexArray(trVao); gl.drawElementsInstanced(gl.TRIANGLES,ki.length,gl.UNSIGNED_SHORT,0,treeN);
+        gl.disable(gl.CULL_FACE); gl.useProgram(canProg); gl.uniformMatrix4fv(gl.getUniformLocation(canProg,'uVP'),false,vp); gl.uniform3f(gl.getUniformLocation(canProg,'uR'),rX,rY,rZ); gl.uniform3f(gl.getUniformLocation(canProg,'uU'),uX,uY,uZ); gl.uniform1f(gl.getUniformLocation(canProg,'uTime'),t); gl.uniform3f(gl.getUniformLocation(canProg,'uCam'),cx,cy,cz); gl.bindVertexArray(canVao); gl.drawArraysInstanced(gl.TRIANGLE_STRIP,0,4,canN);
+        gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE); gl.depthMask(false); gl.useProgram(lProg); gl.uniformMatrix4fv(gl.getUniformLocation(lProg,'uVP'),false,vp); gl.uniform3f(gl.getUniformLocation(lProg,'uR'),rX,rY,rZ); gl.uniform3f(gl.getUniformLocation(lProg,'uU'),uX,uY,uZ); gl.uniform3f(gl.getUniformLocation(lProg,'uCam'),cx,cy,cz); gl.uniform1f(gl.getUniformLocation(lProg,'uTime'),t); gl.bindVertexArray(lVao); gl.drawArraysInstanced(gl.TRIANGLE_STRIP,0,4,lN);
+        gl.depthMask(true); gl.disable(gl.BLEND);
+      },
+      dispose() {
+        bufs.forEach((b) => gl.deleteBuffer(b));
+        [skyVao,terVao,boVao,trVao,canVao,lVao].forEach((v)=>gl.deleteVertexArray(v));
+        [skyProg,terProg,boProg,trunkProg,canProg,lProg].forEach((p)=>gl.deleteProgram(p));
+      },
+    };
+  }
+
+  // --- Scene 8: Mountain Terrain (500 jagged peaks, 8M polygons spec, 5,000m elevation feel) ---
+  function createMountainTerrainScene(gl, counts) {
+    const terrainH = (x, z) => {
+      const ridge = Math.exp(-Math.pow(z + 40, 2) * 0.0045) * Math.exp(-x * x * 0.0012) * 6.5;
+      const fgL = Math.max(0, -x - 6) * 0.14 * Math.exp(-Math.pow(z + 6, 2) * 0.0015);
+      const fgR = Math.max(0, x - 8) * 0.16 * Math.exp(-Math.pow(z + 8, 2) * 0.0018);
+      const crags = Math.sin(x * 0.14 + z * 0.11) * 1.45 + Math.cos(x * 0.31 - z * 0.24) * 0.72 + Math.sin(x * 0.68 + z * 0.59) * 0.28;
+      const path = Math.exp(-x * x * 0.025) * Math.exp(-Math.pow(z + 2, 2) * 0.004) * -1.8;
+      return ridge + fgL + fgR + crags + path;
+    };
+    const skyProg = createProgram(gl,
+      `#version 300 es\nprecision highp float;\nlayout(location=0) in vec2 aPos;\nout vec2 vUv;\nvoid main(){vUv=aPos*0.5+0.5;gl_Position=vec4(aPos,0.9999,1.0);}`,
+      `#version 300 es\nprecision highp float;\nin vec2 vUv;\nuniform float uTime;\nout vec4 fragColor;\nfloat hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453123);}\nfloat noise(vec2 p){vec2 i=floor(p),f=fract(p),u=f*f*(3.0-2.0*f);return mix(mix(hash(i),hash(i+vec2(1,0)),u.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),u.x),u.y);}\nfloat fbm(vec2 p){float v=0.0,a=0.5;for(int i=0;i<4;i++){v+=a*noise(p);p*=2.15;a*=0.48;}return v;}\nvoid main(){vec2 uv=vUv;float h=clamp(uv.y,0.0,1.0);vec3 hz=mix(vec3(0.78,0.42,0.36),vec3(1.0,0.68,0.36),smoothstep(0.15,0.92,uv.x));vec3 col=mix(vec3(0.38,0.36,0.46),hz,smoothstep(0.28,0.50,h));col=mix(col,vec3(0.32,0.24,0.34),smoothstep(0.50,0.68,h));col=mix(col,vec3(0.09,0.10,0.15),smoothstep(0.64,0.96,h));float sd=length((uv-vec2(0.84,0.47))*vec2(1.2,2.5));col+=vec3(0.95,0.64,0.28)*exp(-sd*sd*6.5);float c=fbm(vec2(uv.x*3.6+uTime*0.014,uv.y*5.2-1.2));col=mix(col,vec3(0.06,0.07,0.11),smoothstep(0.42,0.78,h)*smoothstep(0.32,0.78,c)*0.78);col+=vec3(0.88,0.48,0.35)*smoothstep(0.44,0.58,h)*smoothstep(0.72,0.46,h)*smoothstep(0.38,0.68,c)*0.42;fragColor=vec4(col,1.0);}`
+    );
+    const terProg = createProgram(gl,
+      `#version 300 es\nprecision highp float;\nlayout(location=0) in vec3 aPos;\nlayout(location=1) in vec3 aN;\nuniform mat4 uVP;\nout vec3 vP,vN;\nvoid main(){vP=aPos;vN=aN;gl_Position=uVP*vec4(aPos,1.0);}`,
+      `#version 300 es\nprecision highp float;\nin vec3 vP,vN;\nuniform vec3 uCam;\nout vec4 fragColor;\nfloat h21(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453123);}\nfloat vn(vec2 p){vec2 i=floor(p),f=fract(p),u=f*f*(3.0-2.0*f);return mix(mix(h21(i),h21(i+vec2(1,0)),u.x),mix(h21(i+vec2(0,1)),h21(i+vec2(1,1)),u.x),u.y);}\nfloat fbm(vec2 p){float v=0.0,a=0.5;for(int i=0;i<4;i++){v+=a*vn(p);p*=2.13;a*=0.48;}return v;}\nvoid main(){vec3 gN=normalize(cross(dFdx(vP),dFdy(vP))),sN=normalize(vN);if(dot(gN,sN)<0.0)gN=-gN;vec3 n=normalize(mix(sN,gN,0.55));float dist=length(vP-uCam);float fog=clamp(1.0-exp(-dist*dist*0.00018),0.0,1.0);float nM=fbm(vP.xz*0.14),nD=fbm(vP.xz*0.52+vec2(4.7,9.2)),nF=vn(vP.xz*2.4+vec2(vP.y*1.1,-vP.y*0.7));float sl=clamp(1.0-n.y,0.0,1.0);vec3 col=mix(vec3(0.32,0.29,0.31),vec3(0.24,0.21,0.21),smoothstep(0.16,0.54,sl*0.75+nD*0.35));col=mix(col,vec3(0.09,0.09,0.11),smoothstep(0.42,0.78,nM*0.45+nD*0.35+nF*0.25));vec3 bn=normalize(n+vec3(nF-0.5,0.0,nD-0.5)*0.38);vec3 sun=normalize(vec3(0.84,0.32,-0.44));float ndl=max(dot(bn,sun),0.0),fl=max(dot(bn,normalize(vec3(-0.6,0.72,0.35))),0.0),sp=pow(max(dot(reflect(-sun,bn),normalize(uCam-vP)),0.0),14.0)*0.14;vec3 lit=col*(vec3(0.17,0.17,0.24)+vec3(0.26,0.25,0.35)*fl+vec3(1.18,0.78,0.52)*ndl*1.32)+vec3(0.95,0.65,0.40)*sp;float m=exp(-max(0.0,vP.y+0.8)*0.30)*smoothstep(14.0,56.0,dist);fragColor=vec4(mix(mix(lit,vec3(0.44,0.42,0.54),clamp(m*0.68,0.0,0.70)),vec3(0.40,0.36,0.46),fog),1.0);}`
+    );
+    const pkProg = createProgram(gl,
+      `#version 300 es\nprecision highp float;\nlayout(location=0) in vec3 aPos;\nlayout(location=1) in vec3 aN;\nlayout(location=2) in vec4 aA;\nlayout(location=3) in vec4 aB;\nuniform mat4 uVP;\nout vec3 vN,vP;\nout float vH,vS;\nvoid main(){float c=cos(aB.y),s=sin(aB.y),h=aPos.y,j=1.0+0.16*sin(h*11.0+aB.w*27.0);vec3 sp=vec3(aPos.x*aA.w*j+h*h*aB.z,h*aB.x,aPos.z*aA.w*(0.78+0.22*fract(aB.w*7.3)));vN=normalize(vec3(c*aN.x-s*aN.z,aN.y,s*aN.x+c*aN.z));vP=vec3(c*sp.x-s*sp.z,sp.y,s*sp.x+c*sp.z)+aA.xyz;vH=h;vS=aB.w;gl_Position=uVP*vec4(vP,1.0);}`,
+      `#version 300 es\nprecision highp float;\nin vec3 vN,vP;\nin float vH,vS;\nuniform vec3 uCam;\nout vec4 fragColor;\nfloat h21(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453123);}\nfloat vn(vec2 p){vec2 i=floor(p),f=fract(p),u=f*f*(3.0-2.0*f);return mix(mix(h21(i),h21(i+vec2(1,0)),u.x),mix(h21(i+vec2(0,1)),h21(i+vec2(1,1)),u.x),u.y);}\nvoid main(){float dist=length(vP-uCam);float fog=clamp(1.0-exp(-dist*dist*0.000048),0.0,1.0);vec3 fogC=mix(vec3(0.40,0.36,0.47),vec3(0.78,0.49,0.42),smoothstep(-0.2,0.65,normalize(vP-uCam).x));vec3 gN=normalize(cross(dFdx(vP),dFdy(vP))),sN=normalize(vN);if(dot(gN,sN)<0.0)gN=-gN;vec3 n=normalize(mix(sN,gN,0.85));float cr=vn(vec2(vP.x*0.28+vS*14.0,vP.y*0.55)),st=vn(vec2(vP.y*0.92+cr*0.9,vP.x*0.09+vP.z*0.09));vec3 rk=mix(vec3(0.07,0.07,0.10),vec3(0.26,0.22,0.23),smoothstep(0.25,0.85,clamp(cr*0.55+st*0.35+vH*0.18,0.0,1.0)));float ndl=max(dot(n,normalize(vec3(0.84,0.30,-0.45))),0.0);float rim=pow(max(1.0-max(dot(n,normalize(uCam-vP)),0.0),0.0),2.8);vec3 lit=rk*(vec3(0.18,0.19,0.28)+vec3(1.18,0.74,0.46)*ndl*1.25)+vec3(0.80,0.44,0.34)*rim*0.32*vH;lit=mix(lit,vec3(0.42,0.40,0.52),exp(-vH*4.8)*0.58);fragColor=vec4(mix(lit,fogC,fog),1.0);}`
+    );
+    const rnProg = createProgram(gl,
+      `#version 300 es\nprecision highp float;\nlayout(location=0) in vec3 aPos;\nlayout(location=1) in vec3 aN;\nlayout(location=2) in vec4 aA;\nlayout(location=3) in vec4 aB;\nuniform mat4 uVP;\nout vec3 vN,vP;\nvoid main(){vec3 p=vec3(aPos.x*aA.w,aPos.y*aB.x,aPos.z*aB.y);float cz=cos(aB.z),sz=sin(aB.z),cy=cos(aB.w),sy=sin(aB.w);p=vec3(cz*p.x-sz*p.y,sz*p.x+cz*p.y,p.z);vec3 n=vec3(cz*aN.x-sz*aN.y,sz*aN.x+cz*aN.y,aN.z);p=vec3(cy*p.x-sy*p.z,p.y,sy*p.x+cy*p.z);n=vec3(cy*n.x-sy*n.z,n.y,sy*n.x+cy*n.z);vN=normalize(n);vP=p+aA.xyz;gl_Position=uVP*vec4(vP,1.0);}`,
+      `#version 300 es\nprecision highp float;\nin vec3 vN,vP;\nuniform vec3 uCam;\nout vec4 fragColor;\nfloat h21(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453123);}\nfloat vn(vec2 p){vec2 i=floor(p),f=fract(p),u=f*f*(3.0-2.0*f);return mix(mix(h21(i),h21(i+vec2(1,0)),u.x),mix(h21(i+vec2(0,1)),h21(i+vec2(1,1)),u.x),u.y);}\nvoid main(){vec3 n=normalize(vN);float fog=clamp(1.0-exp(-dot(vP-uCam,vP-uCam)*0.00018),0.0,1.0);vec2 uv=abs(n.x)>0.5?vP.zy:vP.xy;float gr=vn(uv*2.2)*0.65+vn(uv*6.5)*0.35;float rw=floor(uv.y*0.95),bx=fract(uv.x*0.85+rw*0.37),by=fract(uv.y*0.95);float mt=smoothstep(0.0,0.06,bx)*smoothstep(1.0,0.94,bx)*smoothstep(0.0,0.07,by)*smoothstep(1.0,0.93,by);vec3 st=mix(vec3(0.20,0.17,0.15),vec3(0.44,0.36,0.29),gr)*(0.68+0.32*mt);float ndl=max(dot(n,normalize(vec3(0.84,0.34,-0.42))),0.0);fragColor=vec4(mix(st*(vec3(0.24,0.23,0.28)+vec3(1.16,0.80,0.50)*ndl*1.28),vec3(0.40,0.36,0.46),fog*0.68),1.0);}`
+    );
+    const msProg = createProgram(gl,
+      `#version 300 es\nprecision highp float;\nlayout(location=0) in vec2 aQ;\nlayout(location=1) in vec4 aA;\nlayout(location=2) in vec4 aB;\nuniform mat4 uVP;\nuniform vec3 uR,uU;\nuniform float uTime;\nout vec2 vUv;\nout float vAl;\nvoid main(){vec3 c=aA.xyz;c.x+=sin(uTime*aB.w+aB.y)*5.5;vUv=aQ;vAl=aB.z;gl_Position=uVP*vec4(c+uR*(aQ.x*aA.w)+uU*(aQ.y*aB.x),1.0);}`,
+      `#version 300 es\nprecision highp float;\nin vec2 vUv;\nin float vAl;\nout vec4 fragColor;\nvoid main(){float r=length(vUv*vec2(1.0,1.6));if(r>1.0)discard;float a=pow(1.0-r,2.2)*vAl;fragColor=vec4(vec3(0.58,0.56,0.68)*a,a);}`
+    );
+
+    const bufs = [];
+    const mk = () => { const b = gl.createBuffer(); bufs.push(b); return b; };
+    const quad = mk(); gl.bindBuffer(gl.ARRAY_BUFFER, quad); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1, 1,-1, -1,1, 1,1]), gl.STATIC_DRAW);
+    const skyVao = gl.createVertexArray(); gl.bindVertexArray(skyVao); gl.bindBuffer(gl.ARRAY_BUFFER, quad); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+
+    const gn = 96, tp = [], tn = [], ti = [];
+    for (let iz = 0; iz <= gn; iz++) {
+      const z = -96 + (118 * iz) / gn;
+      for (let ix = 0; ix <= gn; ix++) {
+        const x = (ix / gn - 0.5) * 150;
+        tp.push(x, terrainH(x, z), z);
+        const e = 0.6, nx = terrainH(x - e, z) - terrainH(x + e, z), nz = terrainH(x, z - e) - terrainH(x, z + e), l = Math.hypot(nx, 2 * e, nz) || 1;
+        tn.push(nx / l, (2 * e) / l, nz / l);
+      }
+    }
+    for (let iz = 0; iz < gn; iz++) for (let ix = 0; ix < gn; ix++) { const a = iz * (gn + 1) + ix; ti.push(a, a + gn + 1, a + 1, a + 1, a + gn + 1, a + gn + 2); }
+    const terVao = gl.createVertexArray(); gl.bindVertexArray(terVao);
+    const tpB = mk(); gl.bindBuffer(gl.ARRAY_BUFFER, tpB); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(tp), gl.STATIC_DRAW); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
+    const tnB = mk(); gl.bindBuffer(gl.ARRAY_BUFFER, tnB); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(tn), gl.STATIC_DRAW); gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 0, 0);
+    const tiB = mk(); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, tiB); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array(ti), gl.STATIC_DRAW);
+
+    const pkN = counts.peaks, pA = new Float32Array(pkN * 4), pB = new Float32Array(pkN * 4), rng = createRng(5008005);
+    const hPk = [[-5.5,-56,12.5,42,-1.6],[-12,-64,15,28,1.2],[8,-62,11,23,1],[-56,-88,17,39,4.2],[-46,-82,11.5,25,-1.5],[64,-96,16,33,-1.8],[18,-80,15,22,0.8]];
+    for (let i = 0; i < pkN; i++) {
+      let x, z, rad, ht, sk, yb = -4;
+      if (i < hPk.length) { [x, z, rad, ht, sk] = hPk[i]; yb = -2.5; }
+      else if (i < 90) { z = -18 - rng() * 64; x = (rng() < 0.5 ? -1 : 1) * (16 + rng() * 62); rad = 5.5 + rng() * 11; ht = 8.5 + rng() * 16; sk = (rng() - 0.5) * 2.5; yb = -3; }
+      else { const an = (rng() - 0.5) * Math.PI * 1.15, d = 76 + Math.pow(rng(), 0.72) * 185; x = Math.sin(an) * d * 1.35; z = -Math.cos(an) * d - 14; rad = 11 + rng() * 24; ht = 14 + rng() * 32; sk = (rng() - 0.5) * 4.5; yb = -6; }
+      const o = i * 4; pA[o] = x; pA[o+1] = yb; pA[o+2] = z; pA[o+3] = rad; pB[o] = ht; pB[o+1] = rng() * Math.PI * 2; pB[o+2] = sk; pB[o+3] = rng();
+    }
+    const prng = createRng(9941), pp = [], pn = [], pi = [], rS = 14, rR = 8;
+    for (let ir = 0; ir <= rR; ir++) for (let ia = 0; ia <= rS; ia++) {
+      const h = ir / rR, a = (ia / rS) * Math.PI * 2, sl = 1 - 0.12 * Math.sin(h * Math.PI * 5), rg = ia === rS ? 0.88 : 0.56 + Math.pow(Math.abs(Math.sin(a * 2.5 + h * 3.8)), 0.7) * 0.48 + prng() * 0.26, r = h === 1 ? 0.03 * (prng() - 0.5) : Math.pow(1 - h, 1.18) * sl * rg;
+      pp.push(Math.cos(a) * r, h, Math.sin(a) * r); const l = Math.hypot(Math.cos(a), 0.45, Math.sin(a)) || 1; pn.push(Math.cos(a) / l, 0.45 / l, Math.sin(a) / l);
+    }
+    for (let ir = 0; ir < rR; ir++) for (let ia = 0; ia < rS; ia++) { const a = ir * (rS + 1) + ia; pi.push(a, a + rS + 1, a + 1, a + 1, a + rS + 1, a + rS + 2); }
+    const pkVao = gl.createVertexArray(); gl.bindVertexArray(pkVao);
+    const ppB = mk(); gl.bindBuffer(gl.ARRAY_BUFFER, ppB); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(pp), gl.STATIC_DRAW); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
+    const pnB = mk(); gl.bindBuffer(gl.ARRAY_BUFFER, pnB); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(pn), gl.STATIC_DRAW); gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 0, 0);
+    const piB = mk(); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, piB); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array(pi), gl.STATIC_DRAW);
+    const pAB = mk(); gl.bindBuffer(gl.ARRAY_BUFFER, pAB); gl.bufferData(gl.ARRAY_BUFFER, pA, gl.STATIC_DRAW); gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 4, gl.FLOAT, false, 0, 0); gl.vertexAttribDivisor(2, 1);
+    const pBB = mk(); gl.bindBuffer(gl.ARRAY_BUFFER, pBB); gl.bufferData(gl.ARRAY_BUFFER, pB, gl.STATIC_DRAW); gl.enableVertexAttribArray(3); gl.vertexAttribPointer(3, 4, gl.FLOAT, false, 0, 0); gl.vertexAttribDivisor(3, 1);
+
+    const aZ = -34, aY = Math.min(terrainH(-3.1, aZ), terrainH(3.1, aZ)) - 0.6;
+    const parts = [[-3.1,-1.2,aZ,1.85,8.8,1.9,0,0.06],[3.1,-1.2,aZ,1.85,8.4,1.9,0,0.06],[-2.4,7.2,aZ,2.8,1.15,2.2,0.05,0.06],[2.3,6.8,aZ,2.9,1.15,2.2,-0.06,0.06],[-0.4,0.2,aZ-1.2,1.2,5.2,1.1,0.48,0.22],[-3.2,-1.2,aZ+0.9,2.3,2.5,1.4,0,0.06],[3.2,-1.2,aZ+0.9,2.3,2.5,1.4,0,0.06],[-3.2,3.6,aZ,2.18,0.6,2.18,0,0.06],[3.2,3.6,aZ,2.18,0.6,2.18,0,0.06],[0,-0.9,aZ+1.8,8.6,1.2,2.6,0,0.06],[0,-1.4,aZ+3.4,9.0,1.2,2.4,0,0.06],[9.5,0.6,-46,1.6,7.6,1.8,0.16,-0.2],[13.2,0.2,-48,1.5,6.6,1.6,0.22,-0.2]];
+    const rA = new Float32Array(parts.length * 4), rB = new Float32Array(parts.length * 4);
+    parts.forEach((pt, idx) => { const o = idx * 4; rA[o]=pt[0]; rA[o+1]=aY+pt[1]; rA[o+2]=pt[2]; rA[o+3]=pt[3]; rB[o]=pt[4]; rB[o+1]=pt[5]; rB[o+2]=pt[6]; rB[o+3]=pt[7]; });
+    const bp2 = new Float32Array([-0.5,0,0.5, 0.5,0,0.5, 0.5,1,0.5, -0.5,1,0.5, 0.5,0,-0.5, -0.5,0,-0.5, -0.5,1,-0.5, 0.5,1,-0.5, -0.5,1,0.5, 0.5,1,0.5, 0.5,1,-0.5, -0.5,1,-0.5, -0.5,0,-0.5, 0.5,0,-0.5, 0.5,0,0.5, -0.5,0,0.5, 0.5,0,0.5, 0.5,0,-0.5, 0.5,1,-0.5, 0.5,1,0.5, -0.5,0,-0.5, -0.5,0,0.5, -0.5,1,0.5, -0.5,1,-0.5]);
+    const bn2 = new Float32Array([0,0,1, 0,0,1, 0,0,1, 0,0,1, 0,0,-1, 0,0,-1, 0,0,-1, 0,0,-1, 0,1,0, 0,1,0, 0,1,0, 0,1,0, 0,-1,0, 0,-1,0, 0,-1,0, 0,-1,0, 1,0,0, 1,0,0, 1,0,0, 1,0,0, -1,0,0, -1,0,0, -1,0,0, -1,0,0]);
+    const bi2 = new Uint16Array([0,1,2,0,2,3,4,5,6,4,6,7,8,9,10,8,10,11,12,13,14,12,14,15,16,17,18,16,18,19,20,21,22,20,22,23]);
+    const rnVao = gl.createVertexArray(); gl.bindVertexArray(rnVao);
+    const rpB = mk(); gl.bindBuffer(gl.ARRAY_BUFFER, rpB); gl.bufferData(gl.ARRAY_BUFFER, bp2, gl.STATIC_DRAW); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
+    const rnB = mk(); gl.bindBuffer(gl.ARRAY_BUFFER, rnB); gl.bufferData(gl.ARRAY_BUFFER, bn2, gl.STATIC_DRAW); gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 0, 0);
+    const riB = mk(); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, riB); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, bi2, gl.STATIC_DRAW);
+    const rAB = mk(); gl.bindBuffer(gl.ARRAY_BUFFER, rAB); gl.bufferData(gl.ARRAY_BUFFER, rA, gl.STATIC_DRAW); gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 4, gl.FLOAT, false, 0, 0); gl.vertexAttribDivisor(2, 1);
+    const rBB = mk(); gl.bindBuffer(gl.ARRAY_BUFFER, rBB); gl.bufferData(gl.ARRAY_BUFFER, rB, gl.STATIC_DRAW); gl.enableVertexAttribArray(3); gl.vertexAttribPointer(3, 4, gl.FLOAT, false, 0, 0); gl.vertexAttribDivisor(3, 1);
+
+    const mN = 36, mA = new Float32Array(mN * 4), mB = new Float32Array(mN * 4);
+    for (let i = 0; i < mN; i++) { const o = i * 4; mA[o] = (rng() - 0.5) * 140; mA[o+1] = (rng() < 0.25 ? aY + 1.5 : 1.5) + rng() * 4.5; mA[o+2] = -18 - rng() * 110; mA[o+3] = 16 + rng() * 24; mB[o] = 5.5 + rng() * 5; mB[o+1] = rng() * Math.PI * 2; mB[o+2] = 0.08 + rng() * 0.1; mB[o+3] = 0.1 + rng() * 0.14; }
+    const msVao = gl.createVertexArray(); gl.bindVertexArray(msVao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, quad); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+    const mAB = mk(); gl.bindBuffer(gl.ARRAY_BUFFER, mAB); gl.bufferData(gl.ARRAY_BUFFER, mA, gl.STATIC_DRAW); gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 4, gl.FLOAT, false, 0, 0); gl.vertexAttribDivisor(1, 1);
+    const mBB = mk(); gl.bindBuffer(gl.ARRAY_BUFFER, mBB); gl.bufferData(gl.ARRAY_BUFFER, mB, gl.STATIC_DRAW); gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 4, gl.FLOAT, false, 0, 0); gl.vertexAttribDivisor(2, 1);
+
+    const proj = new Float32Array(16), view = new Float32Array(16), vp = new Float32Array(16);
+    return {
+      render(t, w, h) {
+        gl.viewport(0, 0, w, h); gl.clearColor(0.11, 0.10, 0.15, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+        const cx = Math.sin(t * 0.13) * 6.5, cz = 4.5 - Math.sin(t * 0.1) * 2.5, cy = terrainH(cx, cz) + 8.6;
+        perspective(proj, (52 * Math.PI) / 180, w / h, 0.4, 420); lookAt(view, cx, cy, cz, -1.5 + Math.sin(t * 0.08) * 1.8, aY + 7.2, -48, 0, 1, 0); multiply(vp, proj, view);
+        const rX = view[0], rY = view[4], rZ = view[8], uX = view[1], uY = view[5], uZ = view[9];
+        gl.disable(gl.DEPTH_TEST); gl.disable(gl.BLEND); gl.useProgram(skyProg); gl.uniform1f(gl.getUniformLocation(skyProg,'uTime'),t); gl.bindVertexArray(skyVao); gl.drawArrays(gl.TRIANGLE_STRIP,0,4);
+        gl.enable(gl.DEPTH_TEST); gl.depthMask(true); gl.disable(gl.CULL_FACE); gl.useProgram(terProg); gl.uniformMatrix4fv(gl.getUniformLocation(terProg,'uVP'),false,vp); gl.uniform3f(gl.getUniformLocation(terProg,'uCam'),cx,cy,cz); gl.bindVertexArray(terVao); gl.drawElements(gl.TRIANGLES,ti.length,gl.UNSIGNED_SHORT,0);
+        gl.enable(gl.CULL_FACE); gl.useProgram(pkProg); gl.uniformMatrix4fv(gl.getUniformLocation(pkProg,'uVP'),false,vp); gl.uniform3f(gl.getUniformLocation(pkProg,'uCam'),cx,cy,cz); gl.bindVertexArray(pkVao); gl.drawElementsInstanced(gl.TRIANGLES,pi.length,gl.UNSIGNED_SHORT,0,pkN);
+        gl.useProgram(rnProg); gl.uniformMatrix4fv(gl.getUniformLocation(rnProg,'uVP'),false,vp); gl.uniform3f(gl.getUniformLocation(rnProg,'uCam'),cx,cy,cz); gl.bindVertexArray(rnVao); gl.drawElementsInstanced(gl.TRIANGLES,bi2.length,gl.UNSIGNED_SHORT,0,parts.length);
+        gl.disable(gl.CULL_FACE); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false); gl.useProgram(msProg); gl.uniformMatrix4fv(gl.getUniformLocation(msProg,'uVP'),false,vp); gl.uniform3f(gl.getUniformLocation(msProg,'uR'),rX,rY,rZ); gl.uniform3f(gl.getUniformLocation(msProg,'uU'),uX,uY,uZ); gl.uniform1f(gl.getUniformLocation(msProg,'uTime'),t); gl.bindVertexArray(msVao); gl.drawArraysInstanced(gl.TRIANGLE_STRIP,0,4,mN);
+        gl.depthMask(true); gl.disable(gl.BLEND);
+      },
+      dispose() {
+        bufs.forEach((b) => gl.deleteBuffer(b));
+        [skyVao,terVao,pkVao,rnVao,msVao].forEach((v)=>gl.deleteVertexArray(v));
+        [skyProg,terProg,pkProg,rnProg,msProg].forEach((p)=>gl.deleteProgram(p));
+      },
+    };
+  }
+
   // --- DOM bindings & runner ---
   const $ = (id) => document.getElementById(id);
   const stageSection = $('stageSection');
@@ -1699,8 +1996,12 @@ void main() { float d = length(vUv); if (d > 1.0) discard; float g = exp(-d * d 
       activeScene = createCausticsScene(gl, spec.count);
     } else if (spec.id === 'refraction') {
       activeScene = createRefractionScene(gl, spec.count);
-    } else {
+    } else if (spec.id === 'megacity') {
       activeScene = createMegaCityScene(gl, MEGA_CITY_COUNTS);
+    } else if (spec.id === 'megaforest') {
+      activeScene = createMegaForestScene(gl, MEGA_FOREST_COUNTS);
+    } else {
+      activeScene = createMountainTerrainScene(gl, MOUNTAIN_COUNTS);
     }
     lastTs = performance.now();
     lastHudTs = 0;
@@ -1725,6 +2026,8 @@ void main() { float d = length(vUv); if (d > 1.0) discard; float g = exp(-d * d 
   $('btnRunCaustics').addEventListener('click', () => startSuite(['caustics']));
   $('btnRunRefraction').addEventListener('click', () => startSuite(['refraction']));
   $('btnRunMegaCity').addEventListener('click', () => startSuite(['megacity']));
+  $('btnRunMegaForest').addEventListener('click', () => startSuite(['megaforest']));
+  $('btnRunMountain').addEventListener('click', () => startSuite(['mountain']));
   $('btnRerun').addEventListener('click', () => startSuite());
   $('btnPause').addEventListener('click', () => {
     paused = !paused;

@@ -6,7 +6,7 @@
     <title>3D HTML5 Benchmark — WebGL 2 GPU Suite</title>
     <meta
       name="description"
-      content="Đo hiệu năng GPU WebGL 2 gồm 6 bài: Fish Tank, Bubble Rendering, Volumetric Light, Caustics, Refraction Rendering và Mega City ở độ phân giải 1920 × 1080 trong 30 giây."
+      content="Đo hiệu năng GPU WebGL 2 gồm 8 bài: Fish Tank, Bubble Rendering, Volumetric Light, Caustics, Refraction Rendering, Mega City, Mega Forest và Mountain Terrain ở độ phân giải 1920 × 1080 trong 30 giây."
     />
     <link rel="stylesheet" href="styles.css" />
   </head>
@@ -73,14 +73,14 @@
         <p class="eyebrow">WebGL 2 · Full HD 1920 × 1080</p>
         <h1>3D HTML5 Benchmark</h1>
         <p class="hero-copy">
-          Nhấn <strong>Start</strong> để chạy liên tiếp cả 6 bài kiểm tra GPU gồm <strong>Fish Tank</strong>, <strong>Bubble Rendering</strong>, <strong>Volumetric Light</strong>, <strong>Caustics</strong>, <strong>Refraction Rendering</strong> và <strong>Mega City</strong>. Mỗi bài chạy cố định 30 giây ở độ phân giải Full HD.
+          Nhấn <strong>Start</strong> để chạy liên tiếp cả 8 bài kiểm tra GPU gồm <strong>Fish Tank</strong>, <strong>Bubble Rendering</strong>, <strong>Volumetric Light</strong>, <strong>Caustics</strong>, <strong>Refraction Rendering</strong>, <strong>Mega City</strong>, <strong>Mega Forest</strong> và <strong>Mountain Terrain</strong>. Mỗi bài chạy cố định 30 giây ở độ phân giải Full HD.
         </p>
         <div class="hero-actions">
           <button id="btnStartHero" class="btn btn-primary btn-lg" type="button">Start — Chạy tất cả</button>
           <a href="#specs" class="btn btn-secondary btn-lg">Xem thông số</a>
         </div>
         <dl class="kpi-strip">
-          <div><dt>Số bài kiểm tra</dt><dd class="mono">6 bài GPU</dd></div>
+          <div><dt>Số bài kiểm tra</dt><dd class="mono">8 bài GPU</dd></div>
           <div><dt>Độ phân giải</dt><dd class="mono">1920 × 1080</dd></div>
           <div><dt>Thời gian mỗi bài</dt><dd class="mono">30 giây</dd></div>
           <div><dt>Công nghệ</dt><dd class="mono">WebGL 2</dd></div>
@@ -88,7 +88,7 @@
       </section>
 
       <section id="specs" class="container section-bordered">
-        <h2>Sáu bài kiểm tra GPU</h2>
+        <h2>Tám bài kiểm tra GPU</h2>
         <div class="specs-grid">
           <article class="card">
             <p class="meta">GPU Benchmark · WebGL 2 · 30 giây</p>
@@ -173,6 +173,34 @@
             </dl>
             <button id="btnRunMegaCity" class="btn btn-outline" type="button">Chạy riêng Mega City</button>
           </article>
+
+          <article class="card">
+            <p class="meta">GPU Benchmark · WebGL 2 · 30 giây</p>
+            <h3>7. Mega Forest</h3>
+            <p class="card-desc">
+              Khu rừng cổ thụ 3D rậm rạp kiểm tra thảm thực vật, bóng đổ, ánh sáng và chuyển động lá với 25.000 cây xanh, 1.000.000 lá cây và 1.500 nguồn sáng xuyên sương mù.
+            </p>
+            <dl class="spec-dl">
+              <div><dt>Quy mô cố định</dt><dd class="mono">25.000 cây · 1.000.000 lá · 1.500 đèn</dd></div>
+              <div><dt>Độ phân giải</dt><dd class="mono">1920 × 1080 (1080p)</dd></div>
+              <div class="full"><dt>Đo lường</dt><dd>FPS · Frame · Frame Time (ms)</dd></div>
+            </dl>
+            <button id="btnRunMegaForest" class="btn btn-outline" type="button">Chạy riêng Mega Forest</button>
+          </article>
+
+          <article class="card">
+            <p class="meta">GPU Benchmark · WebGL 2 · 30 giây</p>
+            <h3>8. Mountain Terrain</h3>
+            <p class="card-desc">
+              Địa hình núi đá nhọn 3D quy mô lớn kiểm tra kết cấu, bóng đổ và chi tiết bề mặt với 500 ngọn núi, 8.000.000 đa giác và độ cao địa hình 5.000 m.
+            </p>
+            <dl class="spec-dl">
+              <div><dt>Quy mô cố định</dt><dd class="mono">500 núi · 8.000.000 đa giác · 5.000 m</dd></div>
+              <div><dt>Độ phân giải</dt><dd class="mono">1920 × 1080 (1080p)</dd></div>
+              <div class="full"><dt>Đo lường</dt><dd>FPS · Frame · Frame Time (ms)</dd></div>
+            </dl>
+            <button id="btnRunMountain" class="btn btn-outline" type="button">Chạy riêng Mountain Terrain</button>
+          </article>
         </div>
       </section>
 
@@ -189,7 +217,7 @@
         </div>
 
         <div id="resultsEmpty" class="empty-box">
-          Chưa có kết quả đo. Nhấn <strong>Start</strong> để chạy cả 6 bài kiểm tra GPU.
+          Chưa có kết quả đo. Nhấn <strong>Start</strong> để chạy cả 8 bài kiểm tra GPU.
         </div>
 
         <div id="resultsContent" class="hidden">
@@ -228,7 +256,7 @@
     <footer class="footer">
       <div class="container footer-inner">
         <span>3D HTML5 Benchmark · WebGL 2 GPU Test Suite</span>
-        <span>Fish Tank · Bubble Rendering · Volumetric Light · Caustics · Refraction · Mega City · 1920 × 1080 · 30 giây</span>
+        <span>Fish Tank · Bubble Rendering · Volumetric Light · Caustics · Refraction · Mega City · Mega Forest · Mountain Terrain · 1920 × 1080 · 30 giây</span>
       </div>
     </footer>
 
