@@ -1,0 +1,209 @@
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>3D HTML5 Benchmark — WebGL 2 GPU Suite</title>
+    <meta
+      name="description"
+      content="Đo hiệu năng GPU WebGL 2: Fish Tank, Bubble Rendering (24.000 đối tượng cố định), Volumetric Light và Caustics (256 nguồn sáng/vùng hiệu ứng cố định) ở độ phân giải 1920 × 1080 trong 30 giây."
+    />
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="container topbar-inner">
+        <a class="brand" href="#overview">3D HTML5 Benchmark</a>
+        <nav class="nav" aria-label="Điều hướng">
+          <a href="#overview">Tổng quan</a>
+          <a href="#specs">Thông số</a>
+          <a href="#results">Kết quả</a>
+        </nav>
+        <button id="btnStartTop" class="btn btn-primary" type="button">Start</button>
+      </div>
+    </header>
+
+    <main>
+      <section id="stageSection" class="stage-section hidden" aria-label="Khung chạy benchmark WebGL 2">
+        <div class="container-wide">
+          <div class="stage-header">
+            <div>
+              <p id="stageMeta" class="stage-meta">Bài 1/4 · WebGL 2 · 24.000 cố định · 1920 × 1080</p>
+              <h2 id="stageTitle" class="stage-title">Fish Tank</h2>
+            </div>
+            <div class="stage-actions">
+              <button id="btnPause" class="btn btn-secondary" type="button">Tạm dừng</button>
+              <button id="btnSkip" class="btn btn-secondary" type="button">Chuyển bài</button>
+              <button id="btnStop" class="btn btn-danger" type="button">Dừng</button>
+            </div>
+          </div>
+
+          <div class="canvas-frame">
+            <canvas id="glCanvas" width="1920" height="1080"></canvas>
+            <div id="webglError" class="error-overlay hidden"></div>
+          </div>
+
+          <div class="progress-bar-wrap">
+            <span class="label">Còn lại</span>
+            <span id="hudClock" class="mono">00:30</span>
+            <div class="progress-track"><div id="progressFill" class="progress-fill"></div></div>
+            <span id="hudPct" class="mono">0%</span>
+          </div>
+
+          <dl class="hud-strip">
+            <div><dt>FPS hiện tại</dt><dd id="hudFps" class="hud-fps-accent">0.0</dd></div>
+            <div><dt>FPS trung bình</dt><dd id="hudAvgFps">0.0</dd></div>
+            <div><dt>FPS thấp nhất</dt><dd id="hudMinFps">0.0</dd></div>
+            <div><dt>Frame Time</dt><dd id="hudFrameTime">0.0 ms</dd></div>
+            <div><dt>Đối tượng</dt><dd id="hudCount">24.000</dd></div>
+          </dl>
+
+          <div class="sparkline-row">
+            <div class="sparkline-box">
+              <svg id="liveSparkline" viewBox="0 0 320 64" preserveAspectRatio="none"></svg>
+            </div>
+            <div class="gpu-box">
+              <span class="label">Bộ xử lý đồ họa</span>
+              <span id="gpuName" class="mono gpu-text">Đang phát hiện…</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="overview" class="container hero">
+        <p class="eyebrow">WebGL 2 · Full HD 1920 × 1080</p>
+        <h1>3D HTML5 Benchmark</h1>
+        <p class="hero-copy">
+          Nhấn <strong>Start</strong> để chạy liên tiếp cả 4 bài kiểm tra GPU gồm <strong>Fish Tank</strong>, <strong>Bubble Rendering</strong>, <strong>Volumetric Light</strong> và <strong>Caustics</strong>. Mỗi bài chạy cố định 30 giây ở độ phân giải Full HD.
+        </p>
+        <div class="hero-actions">
+          <button id="btnStartHero" class="btn btn-primary btn-lg" type="button">Start — Chạy tất cả</button>
+          <a href="#specs" class="btn btn-secondary btn-lg">Xem thông số</a>
+        </div>
+        <dl class="kpi-strip">
+          <div><dt>Số bài kiểm tra</dt><dd class="mono">4 bài GPU</dd></div>
+          <div><dt>Độ phân giải</dt><dd class="mono">1920 × 1080</dd></div>
+          <div><dt>Thời gian mỗi bài</dt><dd class="mono">30 giây</dd></div>
+          <div><dt>Công nghệ</dt><dd class="mono">WebGL 2</dd></div>
+        </dl>
+      </section>
+
+      <section id="specs" class="container section-bordered">
+        <h2>Bốn bài kiểm tra GPU</h2>
+        <div class="specs-grid">
+          <article class="card">
+            <p class="meta">GPU Benchmark · WebGL 2 · 30 giây</p>
+            <h3>1. Fish Tank</h3>
+            <p class="card-desc">
+              24.000 con cá bơi liên tục cùng lúc quanh mái vòm kính dưới đáy biển, kết hợp xác tàu đắm, cột đá, san hô đỏ và tảo biển. Không tăng số lượng trong quá trình kiểm tra.
+            </p>
+            <dl class="spec-dl">
+              <div><dt>Số lượng cá</dt><dd class="mono">24.000 con cố định</dd></div>
+              <div><dt>Độ phân giải</dt><dd class="mono">1920 × 1080 (Full HD)</dd></div>
+              <div class="full"><dt>Đo lường</dt><dd>FPS trung bình · FPS thấp nhất · Frame Time (ms)</dd></div>
+            </dl>
+            <button id="btnRunFish" class="btn btn-outline" type="button">Chạy riêng Fish Tank</button>
+          </article>
+
+          <article class="card">
+            <p class="meta">GPU Benchmark · WebGL 2 · 30 giây</p>
+            <h3>2. Bubble Rendering</h3>
+            <p class="card-desc">
+              24.000 bong bóng xà phòng trong suốt ngũ sắc bay liên tục trên nền đen tuyệt đối với phản chiếu ánh sáng Fresnel và hiệu ứng màng mỏng. Không tăng số lượng trong quá trình kiểm tra.
+            </p>
+            <dl class="spec-dl">
+              <div><dt>Số lượng bong bóng</dt><dd class="mono">24.000 cố định</dd></div>
+              <div><dt>Độ phân giải</dt><dd class="mono">1920 × 1080 (Full HD)</dd></div>
+              <div class="full"><dt>Đo lường</dt><dd>FPS trung bình · FPS thấp nhất · Frame Time (ms)</dd></div>
+            </dl>
+            <button id="btnRunBubbles" class="btn btn-outline" type="button">Chạy riêng Bubble Rendering</button>
+          </article>
+
+          <article class="card">
+            <p class="meta">GPU Benchmark · WebGL 2 · 30 giây</p>
+            <h3>3. Volumetric Light</h3>
+            <p class="card-desc">
+              256 nguồn sáng hiển thị đồng thời tạo tia sáng xuyên sương mù và chùm sáng 3D trong khu rừng hoàng hôn mờ sương. Không tăng số lượng trong quá trình kiểm tra.
+            </p>
+            <dl class="spec-dl">
+              <div><dt>Số lượng nguồn sáng</dt><dd class="mono">256 nguồn sáng cố định</dd></div>
+              <div><dt>Độ phân giải</dt><dd class="mono">1920 × 1080 (Full HD)</dd></div>
+              <div class="full"><dt>Đo lường</dt><dd>FPS trung bình · FPS thấp nhất · Frame Time (ms)</dd></div>
+            </dl>
+            <button id="btnRunVolumetric" class="btn btn-outline" type="button">Chạy riêng Volumetric Light</button>
+          </article>
+
+          <article class="card">
+            <p class="meta">GPU Benchmark · WebGL 2 · 30 giây</p>
+            <h3>4. Caustics</h3>
+            <p class="card-desc">
+              256 vùng hiệu ứng ánh sáng hội tụ xử lý đồng thời với vân sáng Voronoi khúc xạ qua mặt nước chuyển động trên đáy và thành hồ bơi lát gạch xanh. Không tăng số lượng trong quá trình kiểm tra.
+            </p>
+            <dl class="spec-dl">
+              <div><dt>Số lượng vùng hiệu ứng</dt><dd class="mono">256 vùng cố định</dd></div>
+              <div><dt>Độ phân giải</dt><dd class="mono">1920 × 1080 (Full HD)</dd></div>
+              <div class="full"><dt>Đo lường</dt><dd>FPS trung bình · FPS thấp nhất · Frame Time (ms)</dd></div>
+            </dl>
+            <button id="btnRunCaustics" class="btn btn-outline" type="button">Chạy riêng Caustics</button>
+          </article>
+        </div>
+      </section>
+
+      <section id="results" class="container section-bordered">
+        <div class="results-header">
+          <div>
+            <h2>Kết quả đo hiệu năng</h2>
+            <p class="subcopy">Bảng tổng hợp FPS trung bình, FPS thấp nhất, 1% Low và Frame Time (ms).</p>
+          </div>
+          <div id="exportActions" class="export-actions hidden">
+            <button id="btnExportJson" class="btn btn-secondary" type="button">Xuất JSON</button>
+            <button id="btnRerun" class="btn btn-primary" type="button">Chạy lại</button>
+          </div>
+        </div>
+
+        <div id="resultsEmpty" class="empty-box">
+          Chưa có kết quả đo. Nhấn <strong>Start</strong> để chạy cả 4 bài kiểm tra GPU.
+        </div>
+
+        <div id="resultsContent" class="hidden">
+          <div class="score-banner">
+            <div>
+              <span class="label">Tổng điểm GPU</span>
+              <div id="totalScore" class="total-score mono">0</div>
+            </div>
+            <div class="score-meta">
+              <div class="mono">1920 × 1080 · WebGL 2</div>
+              <div id="reportGpu" class="gpu-text"></div>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Bài kiểm tra</th>
+                  <th class="num">Số lượng</th>
+                  <th class="num">FPS TB</th>
+                  <th class="num">FPS thấp nhất</th>
+                  <th class="num">1% Low</th>
+                  <th class="num">Frame Time TB</th>
+                  <th class="num">P95</th>
+                  <th class="num">Điểm</th>
+                </tr>
+              </thead>
+              <tbody id="resultsBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="footer">
+      <div class="container footer-inner">
+        <span>3D HTML5 Benchmark · WebGL 2 GPU Test Suite</span>
+        <span>Fish Tank · Bubble Rendering · Volumetric Light · Caustics · 1920 × 1080 · 30 giây</span>
+      </div>
+    </footer>
+
+    <script src="benchmark.js"></script>
+  </body>
+</html>
